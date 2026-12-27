@@ -182,13 +182,21 @@ Settings::GetActiveProfileRef()
 }
 
 void
-Settings::ApplyDefaultPaddingToAllDisplays()
-
+Settings::ResolveActiveProfilePadding()
 {
   auto& profile = GetActiveProfileRef();
 
-  for (auto&& display : profile.displays) {
-    display.padding = this->default_padding;
+  // Validate default values.
+  for (const auto padding : default_padding.GetArray()) {
+    if (padding < 0) {
+      throw std::runtime_error("Default display padding cannot be negative.");
+    }
+  }
+
+  if (profile.use_default_padding) {
+    for (auto& display : profile.displays) {
+      display.padding = default_padding;
+    }
   }
 }
 
@@ -236,12 +244,12 @@ Profile::ValidateParameters() const -> bool
       }
     }
 
-    // Make padding need to be smaller than width of the screen and not negative.
-    /*for (const auto& p : displays[i].padding.GetArray()) {
-
-      throw std::runtime_error(
-        "A rotation boundry on display '{}' is outside the allowable range of: -180° -> 180°.");
-    }*/
+    for (const auto padding : displays[i].padding.GetArray()) {
+      if (padding < 0) {
+        spdlog::error("Display padding cannot be negative on display #{}", i);
+        return false;
+      }
+    }
   }
   // see if any rectangles overlap
   // visualization: https://silentmatt.com/rectangle-intersection/

@@ -57,7 +57,7 @@ public:
 
   // getter interface
   auto GetActiveProfileRef() -> Profile&;
-  auto ApplyDefaultPaddingToAllDisplays() -> void;
+  auto ResolveActiveProfilePadding() -> void;
   auto GetProfileNames() -> std::vector<std::string>;
 
   // setter interface

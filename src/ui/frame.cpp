@@ -492,8 +492,12 @@ MainWindow::OnStart(wxCommandEvent& event)
     // Make a copy of settings and state.
     auto s = Settings(settings_);
 
-    // Apply default padding values if necessary.
-    s.ApplyDefaultPaddingToAllDisplays();
+    // Resolve shared padding on the runtime copy, leaving profile overrides untouched.
+    s.ResolveActiveProfilePadding();
+
+    if (!s.GetActiveProfileRef().ValidateParameters()) {
+      return;
+    }
 
     if (track_thread) {
       throw std::logic_error("track thread should not exist");
@@ -613,7 +617,7 @@ MainWindow::UpdateProfilePanelFromSettings()
 
       row.push_back(wxVariant(wxString::Format("%7.2f", r)));
     }
-    for (const auto& p : display.rotation.GetArray()) {
+    for (const auto& p : display.padding.GetArray()) {
 
       if (p_check_use_default_padding_->IsChecked()) {
         row.push_back(wxVariant(wxString::Format("%s", "(default)")));
@@ -622,6 +626,11 @@ MainWindow::UpdateProfilePanelFromSettings()
       }
     }
     p_view_mapping_data_->AppendItem(row);
+  }
+
+  for (unsigned int column = 5; column < 9; ++column) {
+    p_view_mapping_data_->GetColumn(column)->GetRenderer()->SetMode(
+      profile.use_default_padding ? wxDATAVIEW_CELL_INERT : wxDATAVIEW_CELL_EDITABLE);
   }
 }
 

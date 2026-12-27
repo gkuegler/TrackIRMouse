@@ -34,3 +34,34 @@ TEST_F(SettingsTest, LoadFromFile)
 {
   EXPECT_NO_THROW(Settings::LoadFromFile());
 }
+
+TEST_F(SettingsTest, DefaultPaddingIsResolvedOnlyWhenEnabled)
+{
+  Settings settings;
+  settings.default_padding = { 4, 5, 6, 7 };
+  auto& profile = settings.GetActiveProfileRef();
+  profile.displays[0].padding = { 1, 2, 3, 4 };
+
+  settings.ResolveActiveProfilePadding();
+
+  EXPECT_EQ(profile.displays[0].padding.left, 4);
+  EXPECT_EQ(profile.displays[0].padding.right, 5);
+  EXPECT_EQ(profile.displays[0].padding.top, 6);
+  EXPECT_EQ(profile.displays[0].padding.bottom, 7);
+}
+
+TEST_F(SettingsTest, CustomPaddingIsPreservedWhenDefaultIsDisabled)
+{
+  Settings settings;
+  settings.default_padding = { 4, 5, 6, 7 };
+  auto& profile = settings.GetActiveProfileRef();
+  profile.use_default_padding = false;
+  profile.displays[0].padding = { 1, 2, 3, 4 };
+
+  settings.ResolveActiveProfilePadding();
+
+  EXPECT_EQ(profile.displays[0].padding.left, 1);
+  EXPECT_EQ(profile.displays[0].padding.right, 2);
+  EXPECT_EQ(profile.displays[0].padding.top, 3);
+  EXPECT_EQ(profile.displays[0].padding.bottom, 4);
+}

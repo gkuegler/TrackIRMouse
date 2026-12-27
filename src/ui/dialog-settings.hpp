@@ -11,6 +11,7 @@
 #include <string>
 
 #include <wx/statline.h>
+#include <wx/spinctrl.h>
 #include <wx/wx.h>
 
 #include "log.hpp"
@@ -32,6 +33,10 @@ private:
   wxTextCtrl* text_dll_folder_location;
   wxTextCtrl* text_hot_key_name;
   wxTextCtrl* text_server_name;
+  wxSpinCtrl* padding_left;
+  wxSpinCtrl* padding_right;
+  wxSpinCtrl* padding_top;
+  wxSpinCtrl* padding_bottom;
 
   wxString* text_server_name_validator_data;
 
@@ -52,6 +57,8 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   auto label_start_up_settings = new wxStaticText(this, wxID_ANY, "Startup Behavior  ");
   auto label_basic_settings = new wxStaticText(this, wxID_ANY, "Basic Settings  ");
   auto label_advanced_settings = new wxStaticText(this, wxID_ANY, "Advanced Settings  ");
+  auto label_default_padding =
+    new wxStaticText(this, wxID_ANY, "Default Display Edge Padding (pixels)");
   auto label_pipeserver =
     new wxStaticText(this, wxID_ANY, "A change to this requires an application restart.");
 
@@ -60,6 +67,8 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   auto static_line_2 =
     new wxStaticLine(this, wxID_ANY, wxDefaultPosition, wxSize(100, 2), wxLI_HORIZONTAL);
   auto static_line_3 =
+    new wxStaticLine(this, wxID_ANY, wxDefaultPosition, wxSize(100, 2), wxLI_HORIZONTAL);
+  auto static_line_4 =
     new wxStaticLine(this, wxID_ANY, wxDefaultPosition, wxSize(100, 2), wxLI_HORIZONTAL);
 
   check_track_on_start = new wxCheckBox(this, wxID_ANY, "Start mouse control when app starts");
@@ -94,6 +103,48 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
                    wxSize(150, 20),
                    wxTE_LEFT,
                    wxTextValidator(wxFILTER_ALPHA, text_server_name_validator_data));
+
+  constexpr int k_max_padding_pixels = 32767;
+  padding_left =
+    new wxSpinCtrl(this,
+                   wxID_ANY,
+                   "",
+                   wxDefaultPosition,
+                   wxDefaultSize,
+                   wxSP_ARROW_KEYS,
+                   0,
+                   k_max_padding_pixels,
+                   user_data.default_padding.left);
+  padding_right =
+    new wxSpinCtrl(this,
+                   wxID_ANY,
+                   "",
+                   wxDefaultPosition,
+                   wxDefaultSize,
+                   wxSP_ARROW_KEYS,
+                   0,
+                   k_max_padding_pixels,
+                   user_data.default_padding.right);
+  padding_top =
+    new wxSpinCtrl(this,
+                   wxID_ANY,
+                   "",
+                   wxDefaultPosition,
+                   wxDefaultSize,
+                   wxSP_ARROW_KEYS,
+                   0,
+                   k_max_padding_pixels,
+                   user_data.default_padding.top);
+  padding_bottom =
+    new wxSpinCtrl(this,
+                   wxID_ANY,
+                   "",
+                   wxDefaultPosition,
+                   wxDefaultSize,
+                   wxSP_ARROW_KEYS,
+                   0,
+                   k_max_padding_pixels,
+                   user_data.default_padding.bottom);
 
   // ADVANCED SETTINGS
 
@@ -156,6 +207,10 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   label_sizer_3->Add(label_advanced_settings, 0, wxALL | wxALIGN_CENTER_VERTICAL, 0);
   label_sizer_3->Add(static_line_3, 1, wxALL | wxALIGN_CENTER_VERTICAL, 0);
 
+  auto label_sizer_4 = new wxBoxSizer(wxHORIZONTAL);
+  label_sizer_4->Add(label_default_padding, 0, wxALIGN_CENTER_VERTICAL, 0);
+  label_sizer_4->Add(static_line_4, 1, wxALIGN_CENTER_VERTICAL, 0);
+
   // Horizontal Sub-Sizers
   auto log_levels_sizer = new wxBoxSizer(wxHORIZONTAL);
   log_levels_sizer->Add(label_log_level, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, SPACE_SM);
@@ -169,6 +224,16 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   pipeserver_sizer->Add(check_enable_pipe_server, 0, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 0);
   pipeserver_sizer->Add(text_server_name, 0, wxLEFT);
 
+  auto default_padding_sizer = new wxFlexGridSizer(2, 5, 5);
+  default_padding_sizer->Add(new wxStaticText(this, wxID_ANY, "Left:"));
+  default_padding_sizer->Add(padding_left);
+  default_padding_sizer->Add(new wxStaticText(this, wxID_ANY, "Right:"));
+  default_padding_sizer->Add(padding_right);
+  default_padding_sizer->Add(new wxStaticText(this, wxID_ANY, "Top:"));
+  default_padding_sizer->Add(padding_top);
+  default_padding_sizer->Add(new wxStaticText(this, wxID_ANY, "Bottom:"));
+  default_padding_sizer->Add(padding_bottom);
+
   // Main Layout
   auto sizer = new wxBoxSizer(wxVERTICAL);
   // start up settings
@@ -181,6 +246,9 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   sizer->Add(hotkey_sizer, 0, wxLEFT, SPACE_SM);
   sizer->Add(pipeserver_sizer, 0, wxLEFT | wxTOP, SPACE_SM);
   sizer->Add(label_pipeserver, 0, wxLEFT | wxTOP, SPACE_SM);
+
+  sizer->Add(label_sizer_4, 0, wxEXPAND | wxTOP | wxBOTTOM, BIG_SPACE);
+  sizer->Add(default_padding_sizer, 0, wxLEFT | wxBOTTOM, SPACE_SM);
 
   // advanced settings
   sizer->Add(label_sizer_3, 0, wxEXPAND | wxTOP | wxBOTTOM, BIG_SPACE);
@@ -215,6 +283,12 @@ DialogSettings::ApplySettings(Settings& user_data)
   // user_data.hotkey_name = text_hot_key_name->GetValue().ToStdString();
   user_data.pipe_server_enabled = check_enable_pipe_server->IsChecked();
   user_data.pipe_server_name = text_server_name->GetValue().ToStdString();
+  user_data.default_padding = {
+    padding_left->GetValue(),
+    padding_right->GetValue(),
+    padding_top->GetValue(),
+    padding_bottom->GetValue(),
+  };
   const int log_level_idx = choice_log_level->GetSelection();
   const auto level_name = choice_log_level->GetString(log_level_idx).ToStdString();
   user_data.SetLogLevel(level_name);

@@ -46,7 +46,7 @@ public:
     auto label_description =
       new wxStaticText(this, wxID_ANY, "Choose the boundaries for the display.");
     auto label_rotation = new wxStaticText(this, wxID_ANY, "Display Bounds in 'Game Degrees'  ");
-    auto label_padding = new wxStaticText(this, wxID_ANY, "Display Bounds in 'Game Degrees'  ");
+    auto label_padding = new wxStaticText(this, wxID_ANY, "Display Edge Padding (pixels)");
     auto label_left = new wxStaticText(this, wxID_ANY, "Left:");
     auto label_right = new wxStaticText(this, wxID_ANY, "Right:");
     auto label_top = new wxStaticText(this, wxID_ANY, "Top:");
@@ -104,8 +104,8 @@ public:
                                   wxDefaultPosition,
                                   wxDefaultSize,
                                   wxSP_ARROW_KEYS,
-                                  -180,
-                                  180,
+                                  0,
+                                  32767,
                                   display.padding.left);
     padding_right = new wxSpinCtrl(this,
                                    wxID_ANY,
@@ -113,8 +113,8 @@ public:
                                    wxDefaultPosition,
                                    wxDefaultSize,
                                    wxSP_ARROW_KEYS,
-                                   -180,
-                                   180,
+                                   0,
+                                   32767,
                                    display.padding.right);
     padding_top = new wxSpinCtrl(this,
                                  wxID_ANY,
@@ -122,8 +122,8 @@ public:
                                  wxDefaultPosition,
                                  wxDefaultSize,
                                  wxSP_ARROW_KEYS,
-                                 -180,
-                                 180,
+                                 0,
+                                 32767,
                                  display.padding.top);
     padding_bottom = new wxSpinCtrl(this,
                                     wxID_ANY,
@@ -131,8 +131,8 @@ public:
                                     wxDefaultPosition,
                                     wxDefaultSize,
                                     wxSP_ARROW_KEYS,
-                                    -180,
-                                    180,
+                                    0,
+                                    32767,
                                     display.padding.bottom);
 
     constexpr int SMALL_SPACE = 6;
