@@ -13,6 +13,9 @@ Every loop iteration, a simple linear interpolation between monitor edges determ
 
 ![monitor diagram](https://github.com/georgekuegler/TrackIRMouse/blob/master/docs/Windows%20Desktop%20Diagram-Model.png)
 
+# Alternate Mouse Mode Hotkey
+In Settings, enable the alternate mouse mode hotkey and choose a key (F1-F24, A-Z, 0-9, Space, numpad digits and operators, or US keyboard punctuation), optionally with Ctrl, Alt, Shift, and/or Win. For shifted symbols such as `+` or `!`, select the underlying key and check Shift. Punctuation labels assume a US keyboard layout. Numpad Enter cannot be distinguished from the main Enter key by Windows global hotkeys. The default is F18. Changes take effect immediately; use **Okay & Save** to retain them after restarting. Windows may reserve a key or another application may already use it, in which case choose another combination.
+
 # Notes On Similar Software:
 
 FreePIE is an excellent tool that I started with. It is the first piece of software I used to get going quickly.

@@ -348,19 +348,24 @@ MainWindow::OnSettings(wxCommandEvent& event)
 
   DialogSettings dlg(this, settings_);
 
-  // Show the settings pop up while disabling input on main window.
-  int results = dlg.ShowModal();
+  // Keep the dialog open when the requested hotkey cannot be registered.
+  int results;
+  while (true) {
+    results = dlg.ShowModal();
+    if (results != wxID_OK && results != wxID_APPLY) {
+      break;
+    }
+    if (UpdateAlternateHotkey(dlg.HotkeyEnabled(), dlg.HotkeyName())) {
+      break;
+    }
+    wxMessageBox("The selected hotkey is invalid or unavailable. Choose another hotkey.",
+                 "Hotkey unavailable", wxOK | wxICON_ERROR, this);
+  }
 
   // Accept the changes.
   if (wxID_OK == results || wxID_APPLY == results) {
-
     dlg.ApplySettings(settings_);
 
-    if (settings_.hotkey_enabled) {
-      StartScrollAlternateHooksAndHotkeys();
-    } else {
-      RemoveHooks();
-    }
     if (settings_.pipe_server_enabled) {
       StartPipeServer();
     } else {
@@ -399,6 +404,9 @@ MainWindow::OnLogFile(wxCommandEvent& event)
 void
 MainWindow::OnScrollAlternateHotkey(wxKeyEvent& event)
 {
+  if (!hotkey_alternate_mode_ || event.GetId() != hotkey_alternate_mode_->hk_id) {
+    return;
+  }
   SPDLOG_TRACE("hot key event");
   wxCriticalSectionLocker enter(cs_track_thread);
   if (track_thread) {
@@ -409,27 +417,42 @@ MainWindow::OnScrollAlternateHotkey(wxKeyEvent& event)
 void
 MainWindow::StartScrollAlternateHooksAndHotkeys()
 {
-  // Bind Global/System-wide Hotkeys
   Bind(wxEVT_HOTKEY, &MainWindow::OnScrollAlternateHotkey, this, HOTKEY_ID_SCROLL_ALTERNATE);
-
-  // Bind Systemwide Keyboard Hooks
-  // Use EVT_HOTKEY(hotkeyId, fnc) in the event table to capture the event.
-  // This function is currently only implemented under Windows.
-  // It is used in the Windows CE port for detecting hardware button presses.
-  if (!hotkey_alternate_mode_) {
-    hotkey_alternate_mode_ =
-      std::make_unique<GlobalHotkey>(GetHandle(), HOTKEY_ID_SCROLL_ALTERNATE, wxMOD_NONE, VK_F18);
-  }
-  if (!hook_window_changed_) {
-    hook_window_changed_ = std::make_unique<HookWindowChanged>();
+  Bind(wxEVT_HOTKEY, &MainWindow::OnScrollAlternateHotkey, this, HOTKEY_ID_SCROLL_ALTERNATE_SECOND);
+  hook_window_changed_ = std::make_unique<HookWindowChanged>();
+  if (!UpdateAlternateHotkey(settings_.hotkey_enabled, settings_.hotkey_name)) {
+    spdlog::error("Cannot register alternate mouse mode hotkey '{}'. Choose another in Settings.",
+                  settings_.hotkey_name);
   }
 }
 
-void
-MainWindow::RemoveHooks()
+bool
+MainWindow::UpdateAlternateHotkey(bool enabled, const std::string& name)
 {
-  hotkey_alternate_mode_.reset();
-  hook_window_changed_.reset();
+  if (!enabled) {
+    hotkey_alternate_mode_.reset();
+    registered_hotkey_name_.clear();
+    return true;
+  }
+  const auto spec = ParseHotkey(name);
+  if (!spec) {
+    return false;
+  }
+  if (hotkey_alternate_mode_ && registered_hotkey_name_ == name) {
+    return true;
+  }
+
+  // Register with the other ID first so a conflict leaves the old shortcut active.
+  const int id = hotkey_alternate_mode_ && hotkey_alternate_mode_->hk_id == HOTKEY_ID_SCROLL_ALTERNATE
+                   ? HOTKEY_ID_SCROLL_ALTERNATE_SECOND
+                   : HOTKEY_ID_SCROLL_ALTERNATE;
+  auto replacement = std::make_unique<GlobalHotkey>(GetHandle(), id, spec->modifiers, spec->key);
+  if (!replacement->IsRegistered()) {
+    return false;
+  }
+  hotkey_alternate_mode_ = std::move(replacement);
+  registered_hotkey_name_ = name;
+  return true;
 }
 
 void

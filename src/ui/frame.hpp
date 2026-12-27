@@ -75,6 +75,7 @@ public:
   // where my same object would be deleted following the initialization of my
   // frame.
   std::unique_ptr<GlobalHotkey> hotkey_alternate_mode_;
+  std::string registered_hotkey_name_;
   std::unique_ptr<HookWindowChanged> hook_window_changed_;
 
 public:
@@ -84,9 +85,9 @@ public:
   void SetupMenubar();
 
   void StartScrollAlternateHooksAndHotkeys();
+  bool UpdateAlternateHotkey(bool enabled, const std::string& name);
   void StartPipeServer();
   void StopPipeServer();
-  void RemoveHooks();
   void UpdateGuiFromSettings();
 
   // void StopTrackThread();

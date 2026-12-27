@@ -14,6 +14,7 @@
 #include <wx/spinctrl.h>
 #include <wx/wx.h>
 
+#include "hotkey.hpp"
 #include "log.hpp"
 #include "settings.hpp"
 
@@ -31,7 +32,11 @@ private:
   wxChoice* choice_log_level;
   wxCheckBox* check_auto_find_dll;
   wxTextCtrl* text_dll_folder_location;
-  wxTextCtrl* text_hot_key_name;
+  wxChoice* choice_hotkey;
+  wxCheckBox* check_hotkey_ctrl;
+  wxCheckBox* check_hotkey_alt;
+  wxCheckBox* check_hotkey_shift;
+  wxCheckBox* check_hotkey_win;
   wxTextCtrl* text_server_name;
   wxSpinCtrl* padding_left;
   wxSpinCtrl* padding_right;
@@ -43,6 +48,8 @@ private:
 public:
   DialogSettings(wxWindow* parent, const Settings& user_data);
   ~DialogSettings() {};
+  bool HotkeyEnabled() const { return check_mouse_mode_hotkey->IsChecked(); }
+  std::string HotkeyName() const;
   void ApplySettings(Settings& user_data);
 };
 
@@ -86,14 +93,21 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
                                             wxID_ANY,
                                             "Enable commands through pipe server named "
                                             "'\\\\.\\pipe\\");
-  // TODO: add validator
-  text_hot_key_name = new wxTextCtrl(this,
-                                     wxID_ANY,
-                                     user_data.hotkey_name,
-                                     wxDefaultPosition,
-                                     wxSize(50, 20),
-                                     wxTE_LEFT | wxTE_READONLY);
-  text_hot_key_name->SetMaxLength(3);
+  choice_hotkey = new wxChoice(this, wxID_ANY);
+  for (const auto& named : GetValidHotkeys()) {
+    choice_hotkey->Append(named.name);
+  }
+  check_hotkey_ctrl = new wxCheckBox(this, wxID_ANY, "Ctrl");
+  check_hotkey_alt = new wxCheckBox(this, wxID_ANY, "Alt");
+  check_hotkey_shift = new wxCheckBox(this, wxID_ANY, "Shift");
+  check_hotkey_win = new wxCheckBox(this, wxID_ANY, "Win");
+  if (const auto spec = ParseHotkey(user_data.hotkey_name)) {
+    choice_hotkey->SetStringSelection(spec->key_name);
+    check_hotkey_ctrl->SetValue((spec->modifiers & MOD_CONTROL) != 0);
+    check_hotkey_alt->SetValue((spec->modifiers & MOD_ALT) != 0);
+    check_hotkey_shift->SetValue((spec->modifiers & MOD_SHIFT) != 0);
+    check_hotkey_win->SetValue((spec->modifiers & MOD_WIN) != 0);
+  }
   // TODO: add validator
   text_server_name =
     new wxTextCtrl(this,
@@ -217,8 +231,12 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   log_levels_sizer->Add(choice_log_level, 0, wxALL | wxALIGN_CENTER_VERTICAL, 0);
 
   auto hotkey_sizer = new wxBoxSizer(wxHORIZONTAL);
-  hotkey_sizer->Add(check_mouse_mode_hotkey, 0, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 0);
-  hotkey_sizer->Add(text_hot_key_name, 0, wxALIGN_LEFT);
+  hotkey_sizer->Add(check_mouse_mode_hotkey, 0, wxALIGN_CENTER_VERTICAL);
+  hotkey_sizer->Add(check_hotkey_ctrl, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, SPACE_SM);
+  hotkey_sizer->Add(check_hotkey_alt, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, SPACE_SM);
+  hotkey_sizer->Add(check_hotkey_shift, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, SPACE_SM);
+  hotkey_sizer->Add(check_hotkey_win, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, SPACE_SM);
+  hotkey_sizer->Add(choice_hotkey, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, SPACE_SM);
 
   auto pipeserver_sizer = new wxBoxSizer(wxHORIZONTAL);
   pipeserver_sizer->Add(check_enable_pipe_server, 0, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 0);
@@ -271,6 +289,20 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   this->CenterOnParent();
 }
 
+std::string
+DialogSettings::HotkeyName() const
+{
+  if (choice_hotkey->GetSelection() == wxNOT_FOUND) {
+    return {};
+  }
+  std::string name;
+  if (check_hotkey_ctrl->IsChecked()) name += "Ctrl+";
+  if (check_hotkey_alt->IsChecked()) name += "Alt+";
+  if (check_hotkey_shift->IsChecked()) name += "Shift+";
+  if (check_hotkey_win->IsChecked()) name += "Win+";
+  return name + choice_hotkey->GetStringSelection().ToStdString();
+}
+
 void
 DialogSettings::ApplySettings(Settings& user_data)
 {
@@ -278,9 +310,10 @@ DialogSettings::ApplySettings(Settings& user_data)
   user_data.track_on_start = check_track_on_start->IsChecked();
   user_data.quit_on_loss_of_trackir = check_quit_on_loss->IsChecked();
   user_data.auto_retry = check_auto_retry->IsChecked();
-  user_data.hotkey_enabled = check_mouse_mode_hotkey->IsChecked();
-  // TODO: enable hotkey in settings
-  // user_data.hotkey_name = text_hot_key_name->GetValue().ToStdString();
+  user_data.hotkey_enabled = HotkeyEnabled();
+  if (!HotkeyName().empty()) {
+    user_data.hotkey_name = HotkeyName();
+  }
   user_data.pipe_server_enabled = check_enable_pipe_server->IsChecked();
   user_data.pipe_server_name = text_server_name->GetValue().ToStdString();
   user_data.default_padding = {
