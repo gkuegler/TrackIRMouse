@@ -90,11 +90,7 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
 
   // Profiles Controls
   auto *txtProfiles = new wxStaticText(p_pnl_profile, wxID_ANY, " Active Profile: ");
-  // TODO: make this choice control visually taller when not dropped down
   p_combo_profiles_ = new wxChoice(p_pnl_profile, wxID_ANY, wxDefaultPosition, wxSize(100, 25), 0, 0, wxCB_SORT, wxDefaultValidator, "");
-  auto btn_add_profile = new wxButton(p_pnl_profile, wxID_ANY, "Add a Profile", wxDefaultPosition, k_default_button_size_2);
-  auto btn_remove_profile = new wxButton(p_pnl_profile, wxID_ANY, "Remove a Profile", wxDefaultPosition, k_default_button_size_2);
-  auto btn_duplicate_profile = new wxButton(p_pnl_profile, wxID_ANY, "Duplicate this Profile", wxDefaultPosition, k_default_button_size_2);
 
   // Profiles Box
 
@@ -183,9 +179,6 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   auto *zrProfileCmds = new wxBoxSizer(wxHORIZONTAL);
   zrProfileCmds->Add(txtProfiles, 0, wxALIGN_CENTER_VERTICAL, 0);
   zrProfileCmds->Add(p_combo_profiles_, 1, wxEXPAND | wxTOP | wxRIGHT, 1);
-  zrProfileCmds->Add(btn_add_profile, 0, wxALL | wxALIGN_CENTER_VERTICAL, 0);
-  zrProfileCmds->Add(btn_remove_profile, 0, wxALL | wxALIGN_CENTER_VERTICAL, 0);
-  zrProfileCmds->Add(btn_duplicate_profile, 0, wxALL | wxALIGN_CENTER_VERTICAL, 0);
 
   auto *zrProfileOptions = new wxBoxSizer(wxHORIZONTAL);
   zrProfileOptions->Add(p_enable_deadzone, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
@@ -240,9 +233,6 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   btn_stop_mouse->Bind(wxEVT_BUTTON, &MainWindow::OnStop, this);
   
   p_combo_profiles_->Bind(wxEVT_CHOICE, &MainWindow::OnActiveProfile, this);
-  btn_add_profile->Bind(wxEVT_BUTTON, &MainWindow::OnAddProfile, this);
-  btn_remove_profile->Bind(wxEVT_BUTTON, &MainWindow::OnRemoveProfile, this);
-  btn_duplicate_profile->Bind(wxEVT_BUTTON, &MainWindow::OnDuplicateProfile, this);
 
   // Bind Profile Info Controls
   p_text_name_->Bind(wxEVT_TEXT, &MainWindow::OnName, this);
@@ -277,6 +267,11 @@ MainWindow::SetupMenubar()
   menuFile->AppendSeparator();
   menuFile->Append(wxID_EXIT);
 
+  wxMenu* menuProfile = new wxMenu;
+  menuProfile->Append(myID_MENU_ADD_PROFILE, "&Add Profile", "Add a new profile.");
+  menuProfile->Append(myID_MENU_DUPLICATE_PROFILE, "&Duplicate Profile", "Duplicate the active profile.");
+  menuProfile->Append(myID_MENU_REMOVE_PROFILE, "&Remove Profile", "Remove one or more profiles.");
+
   wxMenu* menuHelp = new wxMenu;
   // TODO: implement a help file
   // menuHelp->Append(wxID_HELP);
@@ -286,6 +281,7 @@ MainWindow::SetupMenubar()
 
   wxMenuBar* menuBar = new wxMenuBar;
   menuBar->Append(menuFile, "&File");
+  menuBar->Append(menuProfile, "&Profile");
   menuBar->Append(menuHelp, "&Help");
 
   // Bind Menu Events
@@ -296,6 +292,9 @@ MainWindow::SetupMenubar()
   // Bind(wxEVT_COMMAND_MENU_SELECTED, &MainWindow::OnReload, this, myID_MENU_RELOAD_SETTINGS);
   Bind(wxEVT_COMMAND_MENU_SELECTED, &MainWindow::OnSettings, this, wxID_PREFERENCES);
   Bind(wxEVT_COMMAND_MENU_SELECTED, &MainWindow::OnLogFile, this, myID_MENU_VIEW_LOGFILE);
+  Bind(wxEVT_COMMAND_MENU_SELECTED, &MainWindow::OnAddProfile, this, myID_MENU_ADD_PROFILE);
+  Bind(wxEVT_COMMAND_MENU_SELECTED, &MainWindow::OnDuplicateProfile, this, myID_MENU_DUPLICATE_PROFILE);
+  Bind(wxEVT_COMMAND_MENU_SELECTED, &MainWindow::OnRemoveProfile, this, myID_MENU_REMOVE_PROFILE);
 
   SetMenuBar(menuBar);
   // CreateStatusBar(); // not currently using status bar
