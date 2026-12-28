@@ -16,7 +16,7 @@
 
 #include "hotkey.hpp"
 #include "log.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 
 #include "ui/dialog-utilities.hpp"
 #include "ui/utilities.hpp"

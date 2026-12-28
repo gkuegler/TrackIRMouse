@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <vector>
 
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "types.hpp"
 #include "win-monitor-info.hpp"
 

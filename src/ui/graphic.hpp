@@ -1,6 +1,6 @@
 #pragma once
 
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include <wx/wx.h>
 
 /* A graphic showing the current arrangement of display monitors and associated info.*/

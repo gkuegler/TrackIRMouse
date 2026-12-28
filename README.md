@@ -16,6 +16,9 @@ Every loop iteration, a simple linear interpolation between monitor edges determ
 # Alternate Mouse Mode Hotkey
 In Settings, enable the alternate mouse mode hotkey and choose a key (F1-F24, A-Z, 0-9, Space, numpad digits and operators, or US keyboard punctuation), optionally with Ctrl, Alt, Shift, and/or Win. For shifted symbols such as `+` or `!`, select the underlying key and check Shift. Punctuation labels assume a US keyboard layout. Numpad Enter cannot be distinguished from the main Enter key by Windows global hotkeys. The default is F18. Changes take effect immediately; use **Okay & Save** to retain them after restarting. Windows may reserve a key or another application may already use it, in which case choose another combination.
 
+# Settings File Compatibility
+The settings JSON contains an integer `schema_version`. Version 1 is the current format, where padding and rotation rectangles use named `left`, `right`, `top`, and `bottom` fields. Unversioned settings using the former four-element rectangle arrays are recognized as version 0 and migrated to version 1 when loaded. Unversioned files already using named fields are treated as version 1 and tagged on first load. Before either automatic upgrade is written, the original file is preserved as `settings.json.bak` (or the next available `.bak.N` name). Writes use a temporary file and an atomic replacement; malformed settings, invalid profile data, and unsupported future schema versions are rejected without replacing the original file.
+
 # Notes On Similar Software:
 
 FreePIE is an excellent tool that I started with. It is the first piece of software I used to get going quickly.

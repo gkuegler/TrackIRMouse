@@ -8,7 +8,7 @@
 #include "hooks.hpp"
 #include "hotkey.hpp"
 #include "np-titles.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 
 #include "ui/graphic.hpp"
 

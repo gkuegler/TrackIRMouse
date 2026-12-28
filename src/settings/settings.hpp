@@ -32,6 +32,8 @@ struct Profile
 class Settings
 {
 public:
+  static constexpr int CURRENT_SCHEMA_VERSION = 1;
+
   std::string active_profile_name = Profile().name; // use default profile name
   bool track_on_start = false;
   bool quit_on_loss_of_trackir = false;
@@ -53,7 +55,9 @@ public:
   Settings() = default; // create with default values
 
   auto SaveToFile() -> void;
+  auto SaveToFile(const std::filesystem::path& path) -> void;
   static auto LoadFromFile() -> Settings;
+  static auto LoadFromFile(const std::filesystem::path& path) -> Settings;
 
   // getter interface
   auto GetActiveProfileRef() -> Profile&;
@@ -71,5 +75,5 @@ public:
   auto DuplicateActiveProfile() -> void;
 
   auto SetLogLevel(std::string level) -> void;
-  auto GetLogLevelString() -> std::string;
+  auto GetLogLevelString() const -> std::string;
 };

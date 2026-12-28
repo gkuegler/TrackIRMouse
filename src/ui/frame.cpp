@@ -19,7 +19,7 @@
 #include "constants.hpp"
 #include "log.hpp"
 #include "pipeserver.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "shell.hpp"
 #include "threads.hpp"
 #include "trackers.hpp"

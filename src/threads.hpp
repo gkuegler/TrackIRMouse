@@ -6,7 +6,7 @@
 #include <thread>
 
 #include "handlers.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "trackers.hpp"
 #include "windows-wrapper.hpp"
 

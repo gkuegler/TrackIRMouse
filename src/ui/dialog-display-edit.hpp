@@ -14,7 +14,7 @@
 #include <wx/statline.h>
 #include <wx/wx.h>
 
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "types.hpp"
 #include "utility.hpp"
 

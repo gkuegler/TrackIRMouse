@@ -4,7 +4,7 @@
 
 #include "display.hpp"
 #include "mouse-modes.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "types.hpp"
 
 namespace handlers {

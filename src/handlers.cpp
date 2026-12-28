@@ -7,7 +7,7 @@
 #include "display.hpp"
 #include "log.hpp"
 #include "mouse-modes.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "types.hpp"
 #include "win-monitor-info.hpp"
 

@@ -48,7 +48,7 @@
 #include "log.hpp"
 #include "messages.hpp"
 #include "mouse-modes.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "threads.hpp"
 #include "types.hpp"
 #include "utility.hpp"

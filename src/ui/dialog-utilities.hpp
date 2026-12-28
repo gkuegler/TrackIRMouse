@@ -13,7 +13,7 @@
 #include <wx/wx.h>
 
 #include "log.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 #include "utility.hpp"
 
 constexpr static const int BORDER_SPACING = 12;

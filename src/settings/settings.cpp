@@ -6,80 +6,41 @@
  * --License Boilerplate Placeholder--
  */
 
-#include "settings.hpp"
-#include "json.hpp"
+#include "settings/settings.hpp"
+#include "settings/schema.hpp"
 
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <iostream>
+#include <stdexcept>
 #include <string>
 
 #include "constants.hpp"
 #include "log.hpp"
-#include "types.hpp"
 #include "utility.hpp"
-
-// Declare json serializers.
-// using RectDegreesNew = Rect<Degrees>;
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RectDegrees, left, right, top, bottom)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RectPixels, left, right, top, bottom)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DisplayParameters, rotation, padding)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Profile,
-                                                name,
-                                                title_id,
-                                                enable_deadzone,
-                                                deadzone_threshold,
-                                                enable_deadzone_px,
-                                                deadzone_threshold_px,
-                                                use_default_padding,
-                                                displays)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Settings,
-                                                active_profile_name,
-                                                track_on_start,
-                                                quit_on_loss_of_trackir,
-                                                auto_retry,
-                                                auto_find_track_ir_dll,
-                                                track_ir_dll_folder,
-                                                pipe_server_enabled,
-                                                pipe_server_name,
-                                                hotkey_enabled,
-                                                hotkey_name,
-                                                log_level,
-                                                default_padding,
-                                                profiles)
 
 Settings
 Settings::LoadFromFile()
 {
-  // TODO: handle errors for string?
-  std::string path = utility::GetAbsolutePathRelativeToExeFolder(SETTINGS_FILE_NAME);
-  spdlog::debug("load settings: {}", path);
+  return LoadFromFile(utility::GetAbsolutePathRelativeToExeFolder(SETTINGS_FILE_NAME));
+}
 
-  // Let any exceptions through.
-  // All of the 'json' exceptions inherit from std::exception
-  auto s = LoadJsonFromFileIntoObject<Settings>(path);
-
-  return s;
+Settings
+Settings::LoadFromFile(const std::filesystem::path& path)
+{
+  return settings_schema::LoadFromFile(path);
 }
 
 /**
- * Save current user data to disk.
- * Builds a json object.
- * Will throw if load fails.
+ * Save current user data to disk using an atomic replacement.
  */
 void
 Settings::SaveToFile()
 {
-  std::string path = utility::GetAbsolutePathRelativeToExeFolder(SETTINGS_FILE_NAME);
+  SaveToFile(utility::GetAbsolutePathRelativeToExeFolder(SETTINGS_FILE_NAME));
+}
 
-  // Convert settings to json.
-  nlohmann::ordered_json j = *(this);
-
-  std::ofstream f(path);
-
-  // Using indentation of 4.
-  f << j.dump(4);
+void
+Settings::SaveToFile(const std::filesystem::path& path)
+{
+  settings_schema::DumpToFile(path, *this);
 }
 
 /**
@@ -225,7 +186,7 @@ Settings::SetLogLevel(std::string level_name) -> void
 }
 
 auto
-Settings::GetLogLevelString() -> std::string
+Settings::GetLogLevelString() const -> std::string
 {
 
   return logging::map_level_to_name.at(log_level);

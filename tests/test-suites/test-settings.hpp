@@ -1,7 +1,73 @@
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+
 #include "hotkey.hpp"
-#include "settings.hpp"
+#include "json.hpp"
+#include "settings/settings.hpp"
+
+namespace {
+
+class SettingsTestFile
+{
+public:
+  SettingsTestFile()
+  {
+    static std::atomic<unsigned long long> counter = 0;
+    directory_ = std::filesystem::temp_directory_path() /
+                 ("TrackIRMouse-settings-test-" + std::to_string(counter.fetch_add(1)));
+    std::filesystem::create_directory(directory_);
+  }
+
+  ~SettingsTestFile()
+  {
+    std::error_code error;
+    std::filesystem::remove_all(directory_, error);
+  }
+
+  auto Path() const -> std::filesystem::path { return directory_ / "settings.json"; }
+
+  auto Write(const std::string& contents) const -> void
+  {
+    std::ofstream file(Path(), std::ios::binary | std::ios::trunc);
+    file << contents;
+    if (!file) {
+      throw std::runtime_error("Failed to write test settings file.");
+    }
+  }
+
+  auto Read() const -> std::string
+  {
+    std::ifstream file(Path(), std::ios::binary);
+    return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+  }
+
+private:
+  std::filesystem::path directory_;
+};
+
+auto
+MakeCurrentShapeSettings() -> nlohmann::json
+{
+  return { { "active_profile_name", "Test Profile" },
+           { "default_padding", { { "left", 1 }, { "right", 2 }, { "top", 3 }, { "bottom", 4 } } },
+           { "profiles",
+             nlohmann::json::array(
+               { { { "name", "Test Profile" },
+                   { "use_default_padding", false },
+                   { "displays",
+                     nlohmann::json::array(
+                       { { { "padding", { { "left", 5 }, { "right", 6 }, { "top", 7 }, { "bottom", 8 } } },
+                           { "rotation", { { "left", 10 }, { "right", -10 }, { "top", -5 }, { "bottom", 5 } } } } }) } } }) } };
+}
+
+} // namespace
 
 // The fixture for testing class Foo.
 class SettingsTest : public testing::Test
@@ -33,7 +99,117 @@ protected:
 
 TEST_F(SettingsTest, LoadFromFile)
 {
-  EXPECT_NO_THROW(Settings::LoadFromFile());
+  SettingsTestFile file;
+  file.Write(MakeCurrentShapeSettings().dump(4));
+  EXPECT_NO_THROW(Settings::LoadFromFile(file.Path()));
+}
+
+TEST_F(SettingsTest, UnversionedCurrentSchemaIsVersionedAndBackedUp)
+{
+  SettingsTestFile file;
+  auto document = MakeCurrentShapeSettings();
+  const auto original = document.dump(4);
+  file.Write(original);
+
+  const auto settings = Settings::LoadFromFile(file.Path());
+  ASSERT_EQ(settings.profiles.size(), 1u);
+  EXPECT_EQ(settings.active_profile_name, "Test Profile");
+  EXPECT_EQ(settings.default_padding.left, 1);
+  EXPECT_FALSE(settings.track_on_start);
+
+  std::ifstream backup(file.Path().string() + ".bak", std::ios::binary);
+  ASSERT_TRUE(backup.good());
+  const std::string backup_contents{ std::istreambuf_iterator<char>(backup),
+                                     std::istreambuf_iterator<char>() };
+  EXPECT_EQ(backup_contents, original);
+}
+
+TEST_F(SettingsTest, LegacyArrayRectanglesAreMigratedAndBackedUp)
+{
+  SettingsTestFile file;
+  auto document = MakeCurrentShapeSettings();
+  document["default_padding"] = { 1, 2, 3, 4 };
+  document["profiles"][0]["displays"][0]["padding"] = { 5, 6, 7, 8 };
+  document["profiles"][0]["displays"][0]["rotation"] = { 10, -10, -5, 5 };
+  const auto original = document.dump(4);
+  file.Write(original);
+
+  const auto settings = Settings::LoadFromFile(file.Path());
+  EXPECT_EQ(settings.default_padding.bottom, 4);
+  EXPECT_EQ(settings.profiles[0].displays[0].padding.right, 6);
+  EXPECT_EQ(settings.profiles[0].displays[0].rotation.top, -5);
+
+  const auto upgraded = nlohmann::json::parse(file.Read());
+  EXPECT_EQ(upgraded["schema_version"], Settings::CURRENT_SCHEMA_VERSION);
+  EXPECT_TRUE(upgraded["default_padding"].is_object());
+  EXPECT_TRUE(upgraded["profiles"][0]["displays"][0]["rotation"].is_object());
+  std::ifstream backup(file.Path().string() + ".bak", std::ios::binary);
+  ASSERT_TRUE(backup.good());
+  const std::string backup_contents{ std::istreambuf_iterator<char>(backup),
+                                     std::istreambuf_iterator<char>() };
+  EXPECT_EQ(backup_contents, original);
+}
+
+TEST_F(SettingsTest, SaveWritesCurrentSchemaVersion)
+{
+  SettingsTestFile file;
+  Settings settings;
+
+  ASSERT_NO_THROW(settings.SaveToFile(file.Path()));
+  const auto document = nlohmann::json::parse(file.Read());
+  EXPECT_EQ(document["schema_version"], Settings::CURRENT_SCHEMA_VERSION);
+  EXPECT_EQ(Settings::LoadFromFile(file.Path()).active_profile_name, settings.active_profile_name);
+}
+
+TEST_F(SettingsTest, FutureSchemaVersionIsRejectedWithoutChangingFile)
+{
+  SettingsTestFile file;
+  auto document = MakeCurrentShapeSettings();
+  document["schema_version"] = Settings::CURRENT_SCHEMA_VERSION + 1;
+  const auto original = document.dump(4);
+  file.Write(original);
+
+  EXPECT_THROW(Settings::LoadFromFile(file.Path()), std::runtime_error);
+  EXPECT_EQ(file.Read(), original);
+  EXPECT_FALSE(std::filesystem::exists(file.Path().string() + ".bak"));
+}
+
+TEST_F(SettingsTest, MalformedJsonIsRejectedWithoutChangingFile)
+{
+  SettingsTestFile file;
+  const std::string original = "{ malformed json";
+  file.Write(original);
+
+  EXPECT_THROW(Settings::LoadFromFile(file.Path()), nlohmann::json::exception);
+  EXPECT_EQ(file.Read(), original);
+  EXPECT_FALSE(std::filesystem::exists(file.Path().string() + ".bak"));
+}
+
+TEST_F(SettingsTest, InvalidLegacyRectangleIsRejectedWithoutChangingFile)
+{
+  SettingsTestFile file;
+  auto document = MakeCurrentShapeSettings();
+  document["default_padding"] = { 1, 2, 3 };
+  const auto original = document.dump(4);
+  file.Write(original);
+
+  EXPECT_THROW(Settings::LoadFromFile(file.Path()), std::runtime_error);
+  EXPECT_EQ(file.Read(), original);
+  EXPECT_FALSE(std::filesystem::exists(file.Path().string() + ".bak"));
+}
+
+TEST_F(SettingsTest, InvalidSettingsAreRejectedWithoutChangingFile)
+{
+  SettingsTestFile file;
+  auto document = MakeCurrentShapeSettings();
+  document["schema_version"] = Settings::CURRENT_SCHEMA_VERSION;
+  document["active_profile_name"] = "Missing Profile";
+  const auto original = document.dump(4);
+  file.Write(original);
+
+  EXPECT_THROW(Settings::LoadFromFile(file.Path()), std::runtime_error);
+  EXPECT_EQ(file.Read(), original);
+  EXPECT_FALSE(std::filesystem::exists(file.Path().string() + ".bak"));
 }
 
 TEST_F(SettingsTest, HotkeyParsing)
