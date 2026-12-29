@@ -51,8 +51,8 @@ bool
 Settings::SetActiveProfile(std::string name)
 {
   // Check if name exists in user data.
-  for (const auto& name : GetProfileNames()) {
-    if (name == name) {
+  for (const auto& profile_name : GetProfileNames()) {
+    if (profile_name == name) {
       active_profile_name = name;
       return true;
     }
