@@ -12,7 +12,7 @@ LoadJsonFromFileIntoObject(std::string filename) -> T
   std::ifstream f(filename);
 
   if (!f.good()) {
-    throw std::runtime_error("can't access file '" + filename + "'.");
+    throw std::runtime_error("Can't access file '" + filename + "'.");
   }
 
   json j = json::parse(f);

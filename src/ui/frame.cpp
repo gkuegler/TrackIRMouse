@@ -691,7 +691,6 @@ MainWindow::OnPickTitle(wxCommandEvent& event)
   auto titles = SortGameTitles(p_titles_map);
 
   auto& profile = settings_.GetActiveProfileRef();
-  int current_profile_id = 1;
 
   DialogProfileIdSelector dlg(this, profile.title_id, titles);
 
