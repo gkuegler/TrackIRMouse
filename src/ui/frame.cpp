@@ -12,6 +12,7 @@
 #include <wx/numformatter.h>
 #include <wx/scrolwin.h>
 #include <wx/settings.h>
+#include <wx/timer.h>
 #include <wx/valnum.h>
 
 #include <algorithm>
@@ -30,6 +31,7 @@
 #include "types.hpp"
 #include "utility.hpp"
 #include "version.hpp"
+#include "win-monitor-info.hpp"
 
 #include "ui/control-id.hpp"
 #include "ui/dialog-display-edit.hpp"
@@ -84,6 +86,44 @@ const wxColor pink(198, 102, 255);
 const wxColor green(142, 255, 102);
 const wxColor orange(102, 201, 255);
 
+namespace {
+// Shows a display's number in the middle of that display, then closes itself.
+class DisplayNumberOverlay : public wxFrame
+{
+public:
+  DisplayNumberOverlay(wxWindow* parent, int number, const wxPoint& center)
+    : wxFrame(parent,
+              wxID_ANY,
+              "",
+              wxDefaultPosition,
+              wxDefaultSize,
+              wxBORDER_NONE | wxSTAY_ON_TOP | wxFRAME_NO_TASKBAR)
+    , timer_(this)
+  {
+    // Move onto the target display first so that its DPI is used for sizing.
+    Move(center, wxSIZE_ALLOW_MINUS_ONE);
+    const int side = FromDIP(200);
+    SetSize(center.x - side / 2, center.y - side / 2, side, side, wxSIZE_ALLOW_MINUS_ONE);
+    SetBackgroundColour(wxColour(0, 60, 180));
+
+    const auto label = wxString::Format("%d", number);
+    Bind(wxEVT_PAINT, [this, label, side](wxPaintEvent&) {
+      wxPaintDC dc(this);
+      dc.SetFont(wxFont(wxFontInfo(wxSize(0, side * 3 / 4)).Bold()));
+      dc.SetTextForeground(*wxWHITE);
+      dc.DrawLabel(label, GetClientRect(), wxALIGN_CENTER);
+    });
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Destroy(); });
+
+    ShowWithoutActivating();
+    timer_.StartOnce(2000);
+  }
+
+private:
+  wxTimer timer_;
+};
+} // namespace
+
 MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   : settings_(s)
   , wxFrame(nullptr, wxID_ANY, "Track IR Mouse", origin, dimensions)
@@ -113,16 +153,15 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   auto btn_stop_mouse = new wxButton(main, wxID_ANY, "Stop Mouse", wxDefaultPosition, k_default_button_size_2);
 
   // Display Graphic
-  auto btn_toggle_graphic = new wxButton(main, wxID_ANY, "Hide Display", wxDefaultPosition, k_default_button_size_2);
+  auto btn_identify = new wxButton(main, wxID_ANY, "Identify Displays", wxDefaultPosition, k_default_button_size_2);
+  auto btn_toggle_graphic = new wxButton(main, wxID_ANY, "Hide Display Graphic", wxDefaultPosition, k_default_button_size_2);
   p_display_graphic_ = new PanelDisplayGraphic(main, s);
-  //p_display_graphic_->SetBackgroundColour(blue);
 
   // Profiles Controls
   auto *txtProfiles = new wxStaticText(p_pnl_profile_selector, wxID_ANY, " Active Profile: ");
   p_combo_profiles_ = new wxChoice(p_pnl_profile_selector, wxID_ANY, wxDefaultPosition, wxSize(100, 25), 0, 0, wxCB_SORT, wxDefaultValidator, "");
 
   // Profiles Box
-
   wxFloatingPointValidator<double> val_deadzone_thresh(2, &m_validator_deadzone_thresh);
   val_deadzone_thresh.SetRange(0.0, 180.0);
 
@@ -256,6 +295,7 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   zrTrackCmds->Add(btn_start_mouse, 0, wxALL, 0);
   zrTrackCmds->Add(btn_stop_mouse, 0, wxALL, 0);
   zrTrackCmds->AddStretchSpacer();
+  zrTrackCmds->Add(btn_identify, 0, wxALL, 0);
   zrTrackCmds->Add(btn_toggle_graphic, 0, wxALL, 0);
 
   auto *zrLogWindow = new wxBoxSizer(wxVERTICAL);
@@ -286,10 +326,19 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   // Bind Main Controls
   btn_start_mouse->Bind(wxEVT_BUTTON, &MainWindow::OnStart, this);
   btn_stop_mouse->Bind(wxEVT_BUTTON, &MainWindow::OnStop, this);
+  btn_identify->SetToolTip("Briefly show each display's number on that display.");
+  btn_identify->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+    // Same ordering as the display graphic, so the numbers match.
+    const auto monitors = WinMonitorInfo();
+    int number = 0;
+    for (const auto& r : monitors.rectangles) {
+      new DisplayNumberOverlay(this, number++, wxPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2));
+    }
+  });
   btn_toggle_graphic->Bind(wxEVT_BUTTON, [this, main, btn_toggle_graphic](wxCommandEvent&) {
     const bool show = !p_display_graphic_->IsShown();
     p_display_graphic_->Show(show);
-    btn_toggle_graphic->SetLabel(show ? "Hide Display" : "Show Display");
+    btn_toggle_graphic->SetLabel(show ? "Hide Display Graphic" : "Show Display Graphic");
     main->Layout();
   });
   
@@ -756,7 +805,8 @@ MainWindow::UpdateProfilePanelFromSettings()
 void
 MainWindow::FitDisplayGrid()
 {
-  p_view_mapping_data_->InvalidateBestSize();
+  // Clear the previous minimum so GetBestSize can shrink with the table.
+  p_view_mapping_data_->SetMinSize(wxDefaultSize);
   p_view_mapping_data_->SetMinSize(p_view_mapping_data_->GetBestSize());
 
   // The profile panel shrinks (and scrolls) when space is short, but never grows taller than its content.
