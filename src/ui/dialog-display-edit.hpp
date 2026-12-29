@@ -10,6 +10,7 @@
 #include <array>
 #include <string>
 
+#include <wx/settings.h>
 #include <wx/spinctrl.h>
 #include <wx/statline.h>
 #include <wx/wx.h>
@@ -134,6 +135,13 @@ public:
                                     0,
                                     32767,
                                     display.padding.bottom);
+
+    // The native arrows stretch to the control height; match a standalone wxSpinButton.
+    const int spinner_height = 2 * wxSystemSettings::GetMetric(wxSYS_VSCROLL_ARROW_Y, this);
+    for (auto spinner : { rotation_left, rotation_right, rotation_top, rotation_bottom,
+                          padding_left, padding_right, padding_top, padding_bottom }) {
+      spinner->SetMinSize(wxSize(-1, spinner_height));
+    }
 
     constexpr int SMALL_SPACE = 6;
     constexpr int BIG_SPACE = 12;

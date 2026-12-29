@@ -194,6 +194,12 @@
     <ClInclude Include="src\settings\schema.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\deadzone.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\grid-group-header.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="src\Resource.rc">

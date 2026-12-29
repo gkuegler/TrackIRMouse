@@ -4,10 +4,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 
+#include "deadzone.hpp"
 #include "hotkey.hpp"
 #include "json.hpp"
 #include "settings/settings.hpp"
@@ -284,6 +286,85 @@ TEST_F(SettingsTest, HotkeyParsing)
   EXPECT_FALSE(ParseHotkey("Ctrl+Ctrl+A"));
   EXPECT_FALSE(ParseHotkey("Ctrl+"));
   EXPECT_FALSE(ParseHotkey(""));
+}
+
+TEST_F(SettingsTest, DeadzoneModesPreserveThresholdsAndAreExclusive)
+{
+  Settings settings;
+  auto& profile = settings.GetActiveProfileRef();
+  profile.deadzone_threshold = -12.5;
+  profile.deadzone_threshold_px = 15;
+  for (const auto mode : { DeadzoneMode::None, DeadzoneMode::Degrees, DeadzoneMode::Pixels }) {
+    profile.SetDeadzoneMode(mode);
+    EXPECT_EQ(profile.GetDeadzoneMode(), mode);
+    EXPECT_EQ(profile.enable_deadzone, mode == DeadzoneMode::Degrees);
+    EXPECT_EQ(profile.enable_deadzone_px, mode == DeadzoneMode::Pixels);
+    EXPECT_DOUBLE_EQ(profile.deadzone_threshold, -12.5);
+    EXPECT_EQ(profile.deadzone_threshold_px, 15);
+
+    SettingsTestFile file;
+    settings.SaveToFile(file.Path());
+    const auto loaded = Settings::LoadFromFile(file.Path());
+    EXPECT_EQ(loaded.profiles[0].GetDeadzoneMode(), mode);
+    EXPECT_DOUBLE_EQ(loaded.profiles[0].deadzone_threshold, -12.5);
+    EXPECT_EQ(loaded.profiles[0].deadzone_threshold_px, 15);
+  }
+  profile.enable_deadzone = true;
+  profile.enable_deadzone_px = true;
+  EXPECT_EQ(profile.GetDeadzoneMode(), DeadzoneMode::Degrees);
+}
+
+TEST_F(SettingsTest, DegreeDeadzoneRangeAndSignedThreshold)
+{
+  EXPECT_TRUE(IsValidDeadzoneDegrees(0.0));
+  EXPECT_TRUE(IsValidDeadzoneDegrees(180.0));
+  EXPECT_TRUE(IsValidDeadzoneDegrees(0.5));
+  EXPECT_FALSE(IsValidDeadzoneDegrees(-0.01));
+  EXPECT_FALSE(IsValidDeadzoneDegrees(180.001));
+  EXPECT_FALSE(IsValidDeadzoneDegrees(std::numeric_limits<double>::quiet_NaN()));
+  EXPECT_FALSE(IsValidDeadzoneDegrees(std::numeric_limits<double>::infinity()));
+  EXPECT_TRUE(IsWithinDegreeDeadzone(2.0, -3.0));
+  EXPECT_FALSE(IsWithinDegreeDeadzone(3.0, -3.0));
+}
+
+TEST_F(SettingsTest, DegreeDeadzoneDecimalPrecision)
+{
+  EXPECT_TRUE(HasDeadzoneDegreePrecision(std::wstring_view(L"-180"), L'.'));
+  EXPECT_TRUE(HasDeadzoneDegreePrecision(std::wstring_view(L"1.2"), L'.'));
+  EXPECT_TRUE(HasDeadzoneDegreePrecision(std::wstring_view(L"-1.23"), L'.'));
+  EXPECT_FALSE(HasDeadzoneDegreePrecision(std::wstring_view(L"1.234"), L'.'));
+  EXPECT_FALSE(HasDeadzoneDegreePrecision(std::wstring_view(L"1.230"), L'.'));
+  EXPECT_TRUE(HasDeadzoneDegreePrecision(std::wstring_view(L"1,23"), L','));
+  EXPECT_FALSE(HasDeadzoneDegreePrecision(std::wstring_view(L"1,234"), L','));
+  EXPECT_FALSE(HasDeadzoneDegreePrecision(std::wstring_view(L"1e-3"), L'.'));
+  EXPECT_FALSE(HasDeadzoneDegreePrecision(std::wstring_view(L"1E-3"), L'.'));
+}
+
+TEST_F(SettingsTest, DeadzoneSpinnerBoundariesAndSteps)
+{
+  EXPECT_TRUE(IsValidDeadzonePixels(0));
+  EXPECT_TRUE(IsValidDeadzonePixels(16384));
+  EXPECT_FALSE(IsValidDeadzonePixels(-1));
+  EXPECT_FALSE(IsValidDeadzonePixels(16385));
+  EXPECT_EQ(StepDeadzonePixels(42, 1), 43);
+  EXPECT_EQ(StepDeadzonePixels(42, -1), 41);
+  EXPECT_EQ(StepDeadzonePixels(0, -1), 0);
+  EXPECT_EQ(StepDeadzonePixels(16384, 1), 16384);
+  EXPECT_DOUBLE_EQ(StepDeadzoneDegrees(1.13, 1), 1.38);
+  EXPECT_DOUBLE_EQ(StepDeadzoneDegrees(1.13, -1), 0.88);
+  EXPECT_DOUBLE_EQ(StepDeadzoneDegrees(0.0, -1), 0.0);
+  EXPECT_DOUBLE_EQ(StepDeadzoneDegrees(0.10, -1), 0.0);
+  EXPECT_DOUBLE_EQ(StepDeadzoneDegrees(180.0, 1), 180.0);
+  EXPECT_DOUBLE_EQ(StepDeadzoneDegrees(179.90, 1), 180.0);
+}
+
+TEST_F(SettingsTest, PixelDeadzoneUsesPhysicalDistancesAndThresholdBoundary)
+{
+  EXPECT_TRUE(IsWithinPixelDeadzone(6.0, 8.0, 2.0, 4.0, 4));
+  EXPECT_FALSE(IsWithinPixelDeadzone(6.0, 8.0, 2.0, 4.0, 3));
+  EXPECT_FALSE(IsWithinPixelDeadzone(6.0, 16.0, 2.0, 4.0, 5));
+  EXPECT_TRUE(IsWithinPixelDeadzone(6.0, 16.0, 2.0, 4.0, 6));
+  EXPECT_FALSE(IsWithinPixelDeadzone(0.0, 0.0, 2.0, 4.0, 0));
 }
 
 TEST_F(SettingsTest, DefaultPaddingIsResolvedOnlyWhenEnabled)

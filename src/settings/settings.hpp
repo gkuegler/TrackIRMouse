@@ -15,6 +15,8 @@ struct DisplayParameters
   RectPixels padding;
 };
 
+enum class DeadzoneMode { None, Degrees, Pixels };
+
 struct Profile
 {
   std::string name = "(empty)";
@@ -26,6 +28,16 @@ struct Profile
   bool use_default_padding = true;
   std::vector<DisplayParameters> displays = { DisplayParameters() };
 
+  DeadzoneMode GetDeadzoneMode() const
+  {
+    return enable_deadzone ? DeadzoneMode::Degrees
+                           : (enable_deadzone_px ? DeadzoneMode::Pixels : DeadzoneMode::None);
+  }
+  void SetDeadzoneMode(DeadzoneMode mode)
+  {
+    enable_deadzone = mode == DeadzoneMode::Degrees;
+    enable_deadzone_px = mode == DeadzoneMode::Pixels;
+  }
   bool ValidateParameters() const;
 };
 

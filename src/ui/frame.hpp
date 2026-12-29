@@ -2,7 +2,8 @@
 
 #include <memory>
 
-#include <wx/dataview.h>
+#include <wx/grid.h>
+#include <wx/spinbutt.h>
 #include <wx/wx.h>
 
 #include "hooks.hpp"
@@ -58,13 +59,14 @@ public:
   wxTextCtrl* p_text_name_;
   wxTextCtrl* p_text_profile_id_;
   wxTextCtrl* p_text_profile_game_title_;
-  wxCheckBox* p_enable_deadzone;
+  wxRadioBox* p_deadzone_mode_;
   wxTextCtrl* p_deadzone_thresh;
-  wxCheckBox* p_enable_deadzone_px;
+  wxSpinButton* p_deadzone_spin_;
   wxTextCtrl* p_deadzone_thresh_px;
+  wxSpinButton* p_deadzone_spin_px_;
 
   wxCheckBox* p_check_use_default_padding_;
-  wxDataViewListCtrl* p_view_mapping_data_;
+  wxGrid* p_view_mapping_data_;
 
   Settings& settings_;
 
@@ -112,13 +114,17 @@ public:
   void OnName(wxCommandEvent& event);
   void OnProfileID(wxCommandEvent& event);
   void OnPickTitle(wxCommandEvent& event);
-  void OnEnableDeadzone(wxCommandEvent& event);
+  void OnDeadzoneMode(wxCommandEvent& event);
   void OnDeadzoneThreshold(wxCommandEvent& event);
-  void OnEnableDeadzonePx(wxCommandEvent& event);
   void OnDeadzoneThresholdPx(wxCommandEvent& event);
+  void OnDeadzoneSpin(wxSpinEvent& event);
+  void OnDeadzoneFocusLost(wxFocusEvent& event);
+  bool ValidateDeadzoneInput();
 
   void OnUseDefaultPadding(wxCommandEvent& event);
-  void OnMappingData(wxDataViewEvent& event);
+  void OnMappingData(wxGridEvent& event);
+  int GetSelectedDisplayRow() const;
+  void FitDisplayGrid();
   void OnAddDisplay(wxCommandEvent& event);
   void OnRemoveDisplay(wxCommandEvent& event);
   void OnMoveUp(wxCommandEvent& event);

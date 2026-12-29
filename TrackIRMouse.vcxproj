@@ -329,6 +329,7 @@
     <ClCompile Include="src\utility.cpp" />
     <ClCompile Include="src\win-monitor-info.cpp" />
     <ClInclude Include="src\constants.hpp" />
+    <ClInclude Include="src\deadzone.hpp" />
     <ClInclude Include="src\environment.hpp" />
     <ClInclude Include="src\settings\schema.hpp" />
     <ClInclude Include="src\ui\app.hpp" />
@@ -340,6 +341,7 @@
     <ClInclude Include="src\ui\dialog-utilities.hpp" />
     <ClInclude Include="src\ui\frame.hpp" />
     <ClInclude Include="src\ui\graphic.hpp" />
+    <ClInclude Include="src\ui\grid-group-header.hpp" />
     <ClInclude Include="src\ui\utilities.hpp" />
     <ClInclude Include="src\version.hpp" />
   </ItemGroup>

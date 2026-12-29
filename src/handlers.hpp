@@ -28,6 +28,9 @@ private:
   std::atomic<mouse_mode> alt_mode = mouse_mode::scrollbar_right_small;
   Coord<Degrees> last_pos{ 0.0, 0.0 };
   Point<long> last_pos_px{ 0, 0 };
+  bool has_last_pos_px = false;
+  double pixel_scale_x = 1.0;
+  double pixel_scale_y = 1.0;
 
 public:
   MouseHandler(Profile);

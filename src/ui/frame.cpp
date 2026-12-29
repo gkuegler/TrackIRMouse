@@ -8,7 +8,10 @@
 #include "frame.hpp"
 
 #include <wx/colour.h>
-#include <wx/dataview.h>
+#include <wx/grid.h>
+#include <wx/numformatter.h>
+#include <wx/scrolwin.h>
+#include <wx/settings.h>
 #include <wx/valnum.h>
 
 #include <algorithm>
@@ -17,6 +20,7 @@
 #include <string_view>
 
 #include "constants.hpp"
+#include "deadzone.hpp"
 #include "log.hpp"
 #include "pipeserver.hpp"
 #include "settings/settings.hpp"
@@ -31,11 +35,34 @@
 #include "ui/dialog-display-edit.hpp"
 #include "ui/dialog-profile-selector.hpp"
 #include "ui/dialog-settings.hpp"
+#include "ui/grid-group-header.hpp"
 
 static const wxSize k_default_button_size = wxSize(110, 25);
 static const wxSize k_default_button_size_2 = wxSize(150, 25);
 static const wxTextValidator alphanumeric_validator(wxFILTER_ALPHANUMERIC);
 static constexpr int k_max_profile_length = 30;
+
+static bool
+ParseDeadzoneDegrees(const wxString& text, double& value)
+{
+  const auto input = text.ToStdWstring();
+  return HasDeadzoneDegreePrecision(std::wstring_view(input), wxNumberFormatter::GetDecimalSeparator()) &&
+         text.ToDouble(&value) && IsValidDeadzoneDegrees(value);
+}
+
+static bool
+IsUnchangedDeadzoneDegrees(const wxString& text, double previous)
+{
+  // Older profiles may hold a negative threshold, which is applied and shown as its magnitude.
+  const double magnitude = std::abs(previous);
+  return IsValidDeadzoneDegrees(magnitude) && text == wxString::Format("%g", magnitude);
+}
+
+static bool
+ParseDeadzonePixels(const wxString& text, int& value)
+{
+  return text.ToInt(&value) && IsValidDeadzonePixels(value);
+}
 
 // static constexpr std::string_view k_version_no = "1.1.2";
 static constexpr std::string_view k_version_no =
@@ -71,7 +98,8 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   
   // Panels 
   auto main = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
-  auto p_pnl_profile = new wxPanel(main, wxID_ANY, wxDefaultPosition, wxSize(800, 400), wxBORDER_SIMPLE);
+  auto p_pnl_profile_selector = new wxPanel(main, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SIMPLE);
+  auto p_pnl_profile = new wxScrolledWindow(main, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SIMPLE | wxVSCROLL | wxTAB_TRAVERSAL);
   //p_pnl_profile->SetBackgroundColour(orange);
   
 
@@ -85,35 +113,45 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   auto btn_stop_mouse = new wxButton(main, wxID_ANY, "Stop Mouse", wxDefaultPosition, k_default_button_size_2);
 
   // Display Graphic
+  auto btn_toggle_graphic = new wxButton(main, wxID_ANY, "Hide Display", wxDefaultPosition, k_default_button_size_2);
   p_display_graphic_ = new PanelDisplayGraphic(main, s);
   //p_display_graphic_->SetBackgroundColour(blue);
 
   // Profiles Controls
-  auto *txtProfiles = new wxStaticText(p_pnl_profile, wxID_ANY, " Active Profile: ");
-  p_combo_profiles_ = new wxChoice(p_pnl_profile, wxID_ANY, wxDefaultPosition, wxSize(100, 25), 0, 0, wxCB_SORT, wxDefaultValidator, "");
+  auto *txtProfiles = new wxStaticText(p_pnl_profile_selector, wxID_ANY, " Active Profile: ");
+  p_combo_profiles_ = new wxChoice(p_pnl_profile_selector, wxID_ANY, wxDefaultPosition, wxSize(100, 25), 0, 0, wxCB_SORT, wxDefaultValidator, "");
 
   // Profiles Box
 
-  // Allow floating point numbers from 0 to 100 with 2 decimal
-  // digits only and handle empty string as 0 by default.
-  wxFloatingPointValidator<double> val_deadzone_thresh(4, &m_validator_deadzone_thresh, wxNUM_VAL_ZERO_AS_BLANK);
-  val_deadzone_thresh.SetRange(0, 100);
+  wxFloatingPointValidator<double> val_deadzone_thresh(2, &m_validator_deadzone_thresh);
+  val_deadzone_thresh.SetRange(0.0, 180.0);
 
   wxIntegerValidator<int> val_deadzone_thresh_px(&m_validator_deadzone_thresh_px);
-  val_deadzone_thresh.SetRange(0, 9999);
+  val_deadzone_thresh_px.SetRange(0, kMaxDeadzonePixels);
 
   p_titles_map = std::make_unique<NpTitlesMap>(GetTitleIdsFromFile());
 	
   p_text_name_ = new wxTextCtrl(p_pnl_profile, wxID_ANY, "Lorem Ipsum", wxDefaultPosition, wxSize(250, 20), wxTE_LEFT);
   p_text_name_->SetMaxLength(k_max_profile_length);
   p_text_profile_game_title_ = new wxTextCtrl(p_pnl_profile, wxID_ANY, "lorem", wxDefaultPosition, wxSize(200, 20), wxTE_READONLY | wxTE_LEFT);
+  const int text_64_chars = p_text_name_->GetCharWidth() * 64;
+  p_text_name_->SetMinSize(wxSize(text_64_chars, 20));
+  p_text_profile_game_title_->SetMinSize(wxSize(text_64_chars, 20));
   p_text_profile_id_ = new wxTextCtrl(p_pnl_profile, wxID_ANY, "2201576", wxDefaultPosition, wxSize(60, 20), wxTE_LEFT, alphanumeric_validator, "");
   auto btn_pick_title = new wxButton(p_pnl_profile, wxID_ANY, "Pick Title", wxDefaultPosition, k_default_button_size, 0, wxDefaultValidator, "");
   
-  p_enable_deadzone = new wxCheckBox(p_pnl_profile, wxID_ANY, "Enable Deadzone", wxDefaultPosition, wxDefaultSize, wxCHK_2STATE, wxDefaultValidator, "");
-  p_deadzone_thresh = new wxTextCtrl(p_pnl_profile, wxID_ANY, "x.xxx", wxDefaultPosition, wxSize(48, 20), wxTE_LEFT, val_deadzone_thresh);
-  p_enable_deadzone_px = new wxCheckBox(p_pnl_profile, wxID_ANY, "Enable Deadzone (px)", wxDefaultPosition, wxDefaultSize, wxCHK_2STATE, wxDefaultValidator, "");
-  p_deadzone_thresh_px = new wxTextCtrl(p_pnl_profile, wxID_ANY, "xx", wxDefaultPosition, wxSize(48, 20), wxTE_LEFT, val_deadzone_thresh_px);
+  const wxString deadzone_modes[] = { "None", "Degrees", "Pixels" };
+  p_deadzone_mode_ = new wxRadioBox(p_pnl_profile, wxID_ANY, "Deadzone", wxDefaultPosition, wxDefaultSize, 3, deadzone_modes, 1, wxRA_SPECIFY_COLS);
+  p_deadzone_thresh = new wxTextCtrl(p_pnl_profile, wxID_ANY, "0", wxDefaultPosition, wxSize(80, 20), wxTE_LEFT, val_deadzone_thresh);
+  p_deadzone_thresh->SetToolTip("Degrees from 0 to 180, up to 2 decimal places.");
+  p_deadzone_spin_ = new wxSpinButton(p_pnl_profile, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_VERTICAL);
+  p_deadzone_spin_->SetRange(-1, 1);
+  p_deadzone_spin_->SetValue(0);
+  p_deadzone_thresh_px = new wxTextCtrl(p_pnl_profile, wxID_ANY, "0", wxDefaultPosition, wxSize(80, 20), wxTE_LEFT, val_deadzone_thresh_px);
+  p_deadzone_thresh_px->SetToolTip("Minimum cursor movement from 0 to 16384 pixels.");
+  p_deadzone_spin_px_ = new wxSpinButton(p_pnl_profile, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_VERTICAL);
+  p_deadzone_spin_px_->SetRange(-1, 1);
+  p_deadzone_spin_px_->SetValue(0);
   p_check_use_default_padding_ = new wxCheckBox(p_pnl_profile, wxID_ANY, "Use Default Padding", wxDefaultPosition, wxDefaultSize, wxCHK_2STATE, wxDefaultValidator, "");
 
   auto btn_move_edit = new wxButton(p_pnl_profile, wxID_ANY, "Edit", wxDefaultPosition, wxSize(50, 30), 0, wxDefaultValidator, "");
@@ -123,95 +161,112 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   auto btn_remove_display = new wxButton(p_pnl_profile, wxID_ANY, "-", wxDefaultPosition, wxSize(50, 30), 0, wxDefaultValidator, "");
 
   constexpr int kColumnWidth = 70;
-  p_view_mapping_data_ = new wxDataViewListCtrl(p_pnl_profile, wxID_ANY, wxDefaultPosition, wxSize(680, 180), wxDV_HORIZ_RULES, wxDefaultValidator);
-  p_view_mapping_data_->AppendTextColumn("Display #", wxDATAVIEW_CELL_INERT, -1, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  
-  
-  // TODO: add dataview spin class renderer to control
-  ////auto dvcol = wxDataViewColumn("1", wxDataViewSpinRenderer(0, 5), col++);
-  //auto rend = new wxDataViewSpinRenderer(0, 5);
-  //auto tttl = new wxString("titleee");
-  //auto dvcol = new wxDataViewColumn(*tttl, rend, 1);
+  const wxString column_labels[] = { "Left", "Right", "Top", "Bottom", "Left", "Right", "Top", "Bottom" };
+  p_view_mapping_data_ = new wxGrid(p_pnl_profile, wxID_ANY);
+  p_view_mapping_data_->CreateGrid(0, static_cast<int>(std::size(column_labels)), wxGrid::wxGridSelectRows);
+  // The table owns the provider.
+  p_view_mapping_data_->GetTable()->SetAttrProvider(new GroupedHeaderAttrProvider({ "Rotation", "Padding" }, 4));
+  // Resizing a column moves its group title, including the part over columns to the left.
+  p_view_mapping_data_->Bind(wxEVT_GRID_COL_SIZE, [this](wxGridSizeEvent& event) {
+    p_view_mapping_data_->GetGridColLabelWindow()->Refresh();
+    FitDisplayGrid();
+    event.Skip();
+  });
+  for (int column = 0; column < static_cast<int>(std::size(column_labels)); ++column) {
+    p_view_mapping_data_->SetColLabelValue(column, column_labels[column]);
+    p_view_mapping_data_->SetColSize(column, kColumnWidth);
+  }
+  p_view_mapping_data_->SetColLabelSize(2 * p_view_mapping_data_->GetCharHeight() + 10);
+  p_view_mapping_data_->SetRowLabelSize(kColumnWidth);
+  p_view_mapping_data_->SetCornerLabelValue("Display #");
+  p_view_mapping_data_->SetDefaultCellAlignment(wxALIGN_RIGHT, wxALIGN_CENTRE);
+  p_view_mapping_data_->DisableDragRowSize();
 
-  //p_view_mapping_data_->AppendColumn(dvcol);
-  p_view_mapping_data_->AppendTextColumn("Left", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  p_view_mapping_data_->AppendTextColumn("Right", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  p_view_mapping_data_->AppendTextColumn("Top", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  p_view_mapping_data_->AppendTextColumn("Bottom", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  p_view_mapping_data_->AppendTextColumn("Left", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  p_view_mapping_data_->AppendTextColumn("Right", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  p_view_mapping_data_->AppendTextColumn("Top", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-  p_view_mapping_data_->AppendTextColumn("Bottom", wxDATAVIEW_CELL_EDITABLE, kColumnWidth, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE);
-
-  auto txtPanelTitle = new wxStaticText(p_pnl_profile, wxID_ANY, "Active Profile - Panel");
-  auto txtProfileName = new wxStaticText(p_pnl_profile, wxID_ANY, "Name:  ");
-  auto txtProfileId = new wxStaticText(p_pnl_profile, wxID_ANY, "Game ID:  ");
-  auto txtGameTitle = new wxStaticText(p_pnl_profile, wxID_ANY, "Game Title:  ");
+  auto txtPanelTitle = new wxStaticText(p_pnl_profile, wxID_ANY, "Profile Details");
+  txtPanelTitle->SetFont(txtPanelTitle->GetFont().Underlined());
+  auto txtProfileName = new wxStaticText(p_pnl_profile, wxID_ANY, "Name:");
+  auto txtProfileId = new wxStaticText(p_pnl_profile, wxID_ANY, "Game ID:");
+  auto txtGameTitle = new wxStaticText(p_pnl_profile, wxID_ANY, "Game Title:");
   auto txtHeaders = new wxStaticText(p_pnl_profile, wxID_ANY,
-                                              "                           |------------- Rotational "
-                                              "Bounds Mapping -----------|-------------------- "
-                                              "Display Edge Padding -------------------|");
+                                     "Display Mapping (rotation in degrees, padding in pixels)");
 
-
-
-  // Profile Info Panel
   auto zrDisplayControls = new wxBoxSizer(wxVERTICAL);
-  zrDisplayControls->Add(btn_move_edit);
-  zrDisplayControls->Add(btn_move_up);
-  zrDisplayControls->Add(btn_move_down);
-  zrDisplayControls->Add(btn_add_display);
+  zrDisplayControls->Add(btn_move_edit, 0, wxBOTTOM, 4);
+  zrDisplayControls->Add(btn_move_up, 0, wxBOTTOM, 4);
+  zrDisplayControls->Add(btn_move_down, 0, wxBOTTOM, 4);
+  zrDisplayControls->Add(btn_add_display, 0, wxBOTTOM, 4);
   zrDisplayControls->Add(btn_remove_display);
 
   auto zrMapping = new wxBoxSizer(wxHORIZONTAL);
-  zrMapping->Add(p_view_mapping_data_, 0, wxALL, 5);
-  zrMapping->Add(zrDisplayControls, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+  zrMapping->Add(p_view_mapping_data_, 0, wxRIGHT, 8);
+  zrMapping->Add(zrDisplayControls);
 
-  auto zrInfo = new wxFlexGridSizer(4, 5, 5);
+  auto zrTitleInfo = new wxFlexGridSizer(3, 5, 8);
+  zrTitleInfo->Add(txtGameTitle);
+  zrTitleInfo->Add(txtProfileId);
+  zrTitleInfo->AddSpacer(1);
+  zrTitleInfo->Add(p_text_profile_game_title_, 0, wxALIGN_CENTER_VERTICAL);
+  zrTitleInfo->Add(p_text_profile_id_, 0, wxALIGN_CENTER_VERTICAL);
+  zrTitleInfo->Add(btn_pick_title, 0, wxALIGN_CENTER_VERTICAL);
+
+  auto zrInfo = new wxBoxSizer(wxVERTICAL);
   zrInfo->Add(txtProfileName);
-  zrInfo->Add(txtGameTitle);
-  zrInfo->Add(txtProfileId);
-  zrInfo->AddSpacer(1);
-  zrInfo->Add(p_text_name_, 0, wxALIGN_CENTER_VERTICAL, 0);
-  zrInfo->Add(p_text_profile_game_title_, 0, wxALIGN_CENTER_VERTICAL, 0);
-  zrInfo->Add(p_text_profile_id_, 0, wxALIGN_CENTER_VERTICAL, 0);
-  zrInfo->Add(btn_pick_title, 0, wxALIGN_CENTER_VERTICAL, 0);
+  zrInfo->Add(p_text_name_, 0, wxTOP, 5);
+  zrInfo->Add(zrTitleInfo, 0, wxTOP | wxEXPAND, 8);
 
   auto *zrProfileCmds = new wxBoxSizer(wxHORIZONTAL);
   zrProfileCmds->Add(txtProfiles, 0, wxALIGN_CENTER_VERTICAL, 0);
   zrProfileCmds->Add(p_combo_profiles_, 1, wxEXPAND | wxTOP | wxRIGHT, 1);
+  auto *zrProfileSelectorBorder = new wxBoxSizer(wxVERTICAL);
+  zrProfileSelectorBorder->Add(zrProfileCmds, 1, wxALL | wxEXPAND, 8);
+  p_pnl_profile_selector->SetSizer(zrProfileSelectorBorder);
 
-  auto *zrProfileOptions = new wxBoxSizer(wxHORIZONTAL);
-  zrProfileOptions->Add(p_enable_deadzone, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-  zrProfileOptions->Add(new wxStaticText(p_pnl_profile, wxID_ANY, "Deadzone Threshold:"), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-  zrProfileOptions->Add(p_deadzone_thresh, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-  zrProfileOptions->Add(p_enable_deadzone_px, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-  zrProfileOptions->Add(new wxStaticText(p_pnl_profile, wxID_ANY, "Deadzone Thresh (px):"), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-  zrProfileOptions->Add(p_deadzone_thresh_px, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-  zrProfileOptions->Add(p_check_use_default_padding_, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+  // Columns: label, entry, spinner.
+  auto *zrDeadzoneValues = new wxFlexGridSizer(3, 5, 0);
+  zrDeadzoneValues->Add(new wxStaticText(p_pnl_profile, wxID_ANY, "Degrees:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 5);
+  zrDeadzoneValues->Add(p_deadzone_thresh, 0, wxALIGN_CENTER_VERTICAL);
+  zrDeadzoneValues->Add(p_deadzone_spin_, 0, wxALIGN_CENTER_VERTICAL);
+  zrDeadzoneValues->Add(new wxStaticText(p_pnl_profile, wxID_ANY, "Pixels:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 5);
+  zrDeadzoneValues->Add(p_deadzone_thresh_px, 0, wxALIGN_CENTER_VERTICAL);
+  zrDeadzoneValues->Add(p_deadzone_spin_px_, 0, wxALIGN_CENTER_VERTICAL);
+
+  auto *zrDeadzone = new wxBoxSizer(wxHORIZONTAL);
+  zrDeadzone->Add(p_deadzone_mode_, 0, wxRIGHT, 15);
+  zrDeadzone->Add(zrDeadzoneValues, 0, wxALIGN_CENTER_VERTICAL);
+
+  auto *zrProfileOptions = new wxBoxSizer(wxVERTICAL);
+  zrProfileOptions->Add(zrDeadzone);
+  zrProfileOptions->Add(p_check_use_default_padding_, 0, wxTOP, 8);
 
   auto zrProfilePnl = new wxBoxSizer(wxVERTICAL);
-  zrProfilePnl->Add(zrProfileCmds, 0, wxBOTTOM | wxEXPAND, 10);
-  zrProfilePnl->Add(txtPanelTitle, 0, wxALL, 5);
-  zrProfilePnl->Add(zrInfo, 0, wxALL | wxEXPAND, 5);
-  zrProfilePnl->Add(zrProfileOptions, 0, wxALL, 5);
-  zrProfilePnl->Add(txtHeaders, 0, wxLEFT | wxTOP, 5);
-  zrProfilePnl->Add(zrMapping, 0, wxLEFT | wxTOP, 5);
+  zrProfilePnl->Add(txtPanelTitle, 0, wxBOTTOM, 5);
+  zrProfilePnl->Add(zrInfo, 0, wxEXPAND | wxBOTTOM, 10);
+  zrProfilePnl->Add(zrProfileOptions, 0, wxBOTTOM, 10);
+  zrProfilePnl->Add(txtHeaders, 0, wxBOTTOM, 5);
+  zrProfilePnl->Add(zrMapping);
 
-  p_pnl_profile->SetSizer(zrProfilePnl);
+  auto zrProfileBorder = new wxBoxSizer(wxVERTICAL);
+  zrProfileBorder->Add(zrProfilePnl, 1, wxALL | wxEXPAND, 8);
+  p_pnl_profile->SetSizer(zrProfileBorder);
+  p_pnl_profile->SetScrollRate(0, 10);
+  FitDisplayGrid();
 
   // Main Panel Layout
   auto *zrTrackCmds = new wxBoxSizer(wxHORIZONTAL);
   zrTrackCmds->Add(btn_start_mouse, 0, wxALL, 0);
   zrTrackCmds->Add(btn_stop_mouse, 0, wxALL, 0);
+  zrTrackCmds->AddStretchSpacer();
+  zrTrackCmds->Add(btn_toggle_graphic, 0, wxALL, 0);
 
   auto *zrLogWindow = new wxBoxSizer(wxVERTICAL);
   zrLogWindow->Add(label_text_rich_, 0, wxBOTTOM, 5);
   zrLogWindow->Add(p_text_rich_, 1, wxEXPAND, 0);
 
   auto *zrApp = new wxBoxSizer(wxVERTICAL);
-  zrApp->Add(zrTrackCmds, 0, wxBOTTOM, 0);
+  zrApp->Add(zrTrackCmds, 0, wxEXPAND | wxBOTTOM, 8);
   zrApp->Add(p_display_graphic_, 1, wxALL | wxEXPAND, 20);
-  zrApp->Add(p_pnl_profile, 0, wxALL, 0);
+  zrApp->Add(p_pnl_profile_selector, 0, wxEXPAND | wxBOTTOM, 8);
+  zrApp->Add(p_pnl_profile, 3, wxEXPAND);
 
   auto *top = new wxBoxSizer(wxHORIZONTAL);
   top->Add(zrApp, 0, wxALL | wxEXPAND, BORDER_SPACING_LG );
@@ -231,6 +286,12 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   // Bind Main Controls
   btn_start_mouse->Bind(wxEVT_BUTTON, &MainWindow::OnStart, this);
   btn_stop_mouse->Bind(wxEVT_BUTTON, &MainWindow::OnStop, this);
+  btn_toggle_graphic->Bind(wxEVT_BUTTON, [this, main, btn_toggle_graphic](wxCommandEvent&) {
+    const bool show = !p_display_graphic_->IsShown();
+    p_display_graphic_->Show(show);
+    btn_toggle_graphic->SetLabel(show ? "Hide Display" : "Show Display");
+    main->Layout();
+  });
   
   p_combo_profiles_->Bind(wxEVT_CHOICE, &MainWindow::OnActiveProfile, this);
 
@@ -238,12 +299,31 @@ MainWindow::MainWindow(wxPoint origin, wxSize dimensions, Settings& s)
   p_text_name_->Bind(wxEVT_TEXT, &MainWindow::OnName, this);
   p_text_profile_id_->Bind(wxEVT_TEXT, &MainWindow::OnProfileID, this);
   btn_pick_title->Bind(wxEVT_BUTTON, &MainWindow::OnPickTitle, this);
-  p_enable_deadzone->Bind(wxEVT_CHECKBOX, &MainWindow::OnEnableDeadzone, this);
+  p_deadzone_mode_->Bind(wxEVT_RADIOBOX, &MainWindow::OnDeadzoneMode, this);
   p_deadzone_thresh->Bind(wxEVT_TEXT, &MainWindow::OnDeadzoneThreshold, this);
-  p_enable_deadzone_px->Bind(wxEVT_CHECKBOX, &MainWindow::OnEnableDeadzonePx, this);
   p_deadzone_thresh_px->Bind(wxEVT_TEXT, &MainWindow::OnDeadzoneThresholdPx, this);
+  p_deadzone_spin_->Bind(wxEVT_SPIN_UP, &MainWindow::OnDeadzoneSpin, this);
+  p_deadzone_spin_->Bind(wxEVT_SPIN_DOWN, &MainWindow::OnDeadzoneSpin, this);
+  p_deadzone_spin_px_->Bind(wxEVT_SPIN_UP, &MainWindow::OnDeadzoneSpin, this);
+  p_deadzone_spin_px_->Bind(wxEVT_SPIN_DOWN, &MainWindow::OnDeadzoneSpin, this);
+  p_deadzone_thresh->Bind(wxEVT_KILL_FOCUS, &MainWindow::OnDeadzoneFocusLost, this);
+  p_deadzone_thresh_px->Bind(wxEVT_KILL_FOCUS, &MainWindow::OnDeadzoneFocusLost, this);
   p_check_use_default_padding_->Bind(wxEVT_CHECKBOX, &MainWindow::OnUseDefaultPadding, this);
-  p_view_mapping_data_->Bind(wxEVT_DATAVIEW_ITEM_EDITING_DONE, &MainWindow::OnMappingData, this);
+  p_view_mapping_data_->Bind(wxEVT_GRID_CELL_CHANGED, &MainWindow::OnMappingData, this);
+  // Highlight the whole row of the active cell, after the grid's own selection handling.
+  const auto select_row = [this](wxGridEvent& event) {
+    const int row = event.GetRow();
+    CallAfter([this, row] {
+      // The grid also moves its cursor while being filled, so only react to the user.
+      if (p_view_mapping_data_->GetGridWindow()->HasFocus() && row >= 0 &&
+          row < p_view_mapping_data_->GetNumberRows()) {
+        p_view_mapping_data_->SelectRow(row);
+      }
+    });
+    event.Skip();
+  };
+  p_view_mapping_data_->Bind(wxEVT_GRID_SELECT_CELL, select_row);
+  p_view_mapping_data_->Bind(wxEVT_GRID_CELL_LEFT_CLICK, select_row);
   btn_move_edit->Bind(wxEVT_BUTTON, &MainWindow::OnDisplayEdit, this);
   btn_move_up->Bind(wxEVT_BUTTON, &MainWindow::OnMoveUp, this);
   btn_move_down->Bind(wxEVT_BUTTON, &MainWindow::OnMoveDown, this);
@@ -324,6 +404,10 @@ MainWindow::OnAbout(wxCommandEvent& event)
 void
 MainWindow::OnSave(wxCommandEvent& event)
 {
+  p_view_mapping_data_->DisableCellEditControl();
+  if (!ValidateDeadzoneInput()) {
+    return;
+  }
   try {
     settings_.SaveToFile();
   } catch (std::exception& ex) {
@@ -500,6 +584,9 @@ MainWindow::PopulateComboBoxWithProfiles()
 void
 MainWindow::OnStart(wxCommandEvent& event)
 {
+  if (!ValidateDeadzoneInput()) {
+    return;
+  }
   // Note:
   // Threads run in detached mode by default.
   // After the call to wxThread::Run(), the thread pointer is "unsafe".
@@ -566,6 +653,7 @@ MainWindow::OnActiveProfile(wxCommandEvent& event)
 void
 MainWindow::OnAddProfile(wxCommandEvent& event)
 {
+  p_view_mapping_data_->DisableCellEditControl();
   wxTextEntryDialog dlg(this, "Add Profile", "Specify a Name for the New Profile");
   // dlg.SetTextValidator(wxFILTER_ALPHANUMERIC);
   dlg.SetMaxLength(k_max_profile_length);
@@ -581,6 +669,7 @@ MainWindow::OnAddProfile(wxCommandEvent& event)
 void
 MainWindow::OnRemoveProfile(wxCommandEvent& event)
 {
+  p_view_mapping_data_->DisableCellEditControl();
   wxArrayString choices;
   for (auto& name : settings_.GetProfileNames()) {
     choices.Add(name);
@@ -603,6 +692,7 @@ MainWindow::OnRemoveProfile(wxCommandEvent& event)
 void
 MainWindow::OnDuplicateProfile(wxCommandEvent& event)
 {
+  p_view_mapping_data_->DisableCellEditControl();
   settings_.DuplicateActiveProfile();
   UpdateGuiFromSettings();
 }
@@ -617,10 +707,14 @@ MainWindow::UpdateProfilePanelFromSettings()
   // Use ChangeEvent instead.
   // We don't want to register event when we're just loading values.
   p_text_name_->ChangeValue(profile.name);
-  p_enable_deadzone->SetValue(profile.enable_deadzone);
-  p_deadzone_thresh->ChangeValue(wxString::Format("%f", profile.deadzone_threshold));
-  p_enable_deadzone_px->SetValue(profile.enable_deadzone_px);
+  const auto deadzone_mode = profile.GetDeadzoneMode();
+  p_deadzone_mode_->SetSelection(static_cast<int>(deadzone_mode));
+  p_deadzone_thresh->ChangeValue(wxString::Format("%g", std::abs(profile.deadzone_threshold)));
   p_deadzone_thresh_px->ChangeValue(wxString::Format("%d", profile.deadzone_threshold_px));
+  p_deadzone_thresh->Enable(deadzone_mode == DeadzoneMode::Degrees);
+  p_deadzone_spin_->Enable(deadzone_mode == DeadzoneMode::Degrees);
+  p_deadzone_thresh_px->Enable(deadzone_mode == DeadzoneMode::Pixels);
+  p_deadzone_spin_px_->Enable(deadzone_mode == DeadzoneMode::Pixels);
   p_check_use_default_padding_->SetValue(profile.use_default_padding);
   p_text_profile_id_->ChangeValue(wxString::Format("%d", profile.title_id));
 
@@ -628,32 +722,59 @@ MainWindow::UpdateProfilePanelFromSettings()
   auto* titles = p_titles_map.get();
   p_text_profile_game_title_->ChangeValue((*titles)[std::to_string(profile.title_id)]);
 
-  p_view_mapping_data_->DeleteAllItems();
+  const int row_count = static_cast<int>(profile.displays.size());
+  const int old_row_count = p_view_mapping_data_->GetNumberRows();
+  if (row_count > old_row_count) {
+    p_view_mapping_data_->AppendRows(row_count - old_row_count);
+  } else if (row_count < old_row_count) {
+    p_view_mapping_data_->DeleteRows(row_count, old_row_count - row_count);
+  }
 
-  for (int i = 0; i < profile.displays.size(); i++) {
-    auto display = profile.displays[i];
-    wxVector<wxVariant> row;
-    row.push_back(wxVariant(wxString::Format("%d", i)));
+  const auto padding_colour = profile.use_default_padding
+                                ? wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT)
+                                : p_view_mapping_data_->GetDefaultCellTextColour();
 
+  for (int row = 0; row < row_count; row++) {
+    auto display = profile.displays[row];
+    p_view_mapping_data_->SetRowLabelValue(row, wxString::Format("%d", row));
+
+    int column = 0;
     for (const auto& r : display.rotation.GetArray()) {
-
-      row.push_back(wxVariant(wxString::Format("%7.2f", r)));
+      p_view_mapping_data_->SetCellValue(row, column++, wxString::Format("%.2f", r));
     }
     for (const auto& p : display.padding.GetArray()) {
-
-      if (p_check_use_default_padding_->IsChecked()) {
-        row.push_back(wxVariant(wxString::Format("%s", "(default)")));
-      } else {
-        row.push_back(wxVariant(wxString::Format("%d", p)));
-      }
+      p_view_mapping_data_->SetReadOnly(row, column, profile.use_default_padding);
+      p_view_mapping_data_->SetCellTextColour(row, column, padding_colour);
+      p_view_mapping_data_->SetCellValue(
+        row, column++, profile.use_default_padding ? wxString("(default)") : wxString::Format("%d", p));
     }
-    p_view_mapping_data_->AppendItem(row);
   }
+  p_view_mapping_data_->ForceRefresh();
+  FitDisplayGrid();
+}
 
-  for (unsigned int column = 5; column < 9; ++column) {
-    p_view_mapping_data_->GetColumn(column)->GetRenderer()->SetMode(
-      profile.use_default_padding ? wxDATAVIEW_CELL_INERT : wxDATAVIEW_CELL_EDITABLE);
-  }
+void
+MainWindow::FitDisplayGrid()
+{
+  p_view_mapping_data_->InvalidateBestSize();
+  p_view_mapping_data_->SetMinSize(p_view_mapping_data_->GetBestSize());
+
+  // The profile panel shrinks (and scrolls) when space is short, but never grows taller than its content.
+  auto* panel = p_view_mapping_data_->GetParent();
+  const wxSize content = panel->GetSizer()->GetMinSize();
+  const wxSize border = panel->GetWindowBorderSize();
+  const int scrollbar_width = wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, panel);
+  panel->SetMinSize(wxSize(std::max(800, content.x + border.x + scrollbar_width), 150));
+  panel->SetMaxSize(wxSize(-1, content.y + border.y));
+  panel->GetParent()->Layout();
+  panel->FitInside();
+}
+
+int
+MainWindow::GetSelectedDisplayRow() const
+{
+  const auto rows = p_view_mapping_data_->GetSelectedRows();
+  return rows.empty() ? wxNOT_FOUND : rows[0];
 }
 
 void
@@ -702,44 +823,102 @@ MainWindow::OnPickTitle(wxCommandEvent& event)
 }
 
 void
-MainWindow::OnEnableDeadzone(wxCommandEvent& event)
+MainWindow::OnDeadzoneMode(wxCommandEvent& event)
 {
-  auto& profile = settings_.GetActiveProfileRef();
-  profile.enable_deadzone = p_enable_deadzone->IsChecked();
+  const auto mode = static_cast<DeadzoneMode>(p_deadzone_mode_->GetSelection());
+  settings_.GetActiveProfileRef().SetDeadzoneMode(mode);
+  p_deadzone_thresh->Enable(mode == DeadzoneMode::Degrees);
+  p_deadzone_spin_->Enable(mode == DeadzoneMode::Degrees);
+  p_deadzone_thresh_px->Enable(mode == DeadzoneMode::Pixels);
+  p_deadzone_spin_px_->Enable(mode == DeadzoneMode::Pixels);
 }
+
 void
 MainWindow::OnDeadzoneThreshold(wxCommandEvent& event)
 {
-  const wxString text = p_deadzone_thresh->GetLineText(0);
-  double converted;
-  if (text.IsEmpty()) {
-    converted = 0;
-  } else if (!text.ToDouble(&converted)) {
-    spdlog::error("Value could not be converted to a number.");
-    return;
+  double value;
+  if (ParseDeadzoneDegrees(p_deadzone_thresh->GetValue(), value)) {
+    settings_.GetActiveProfileRef().deadzone_threshold = value;
   }
-  auto& profile = settings_.GetActiveProfileRef();
-  profile.deadzone_threshold = converted;
 }
-void
-MainWindow::OnEnableDeadzonePx(wxCommandEvent& event)
-{
-  auto& profile = settings_.GetActiveProfileRef();
-  profile.enable_deadzone_px = p_enable_deadzone_px->IsChecked();
-}
+
 void
 MainWindow::OnDeadzoneThresholdPx(wxCommandEvent& event)
 {
-  const wxString text = p_deadzone_thresh_px->GetLineText(0);
-  int converted;
-  if (text.IsEmpty()) {
-    converted = 0;
-  } else if (!text.ToInt(&converted)) {
-    spdlog::error("Value could not be converted to a number.");
-    return;
+  int value;
+  if (ParseDeadzonePixels(p_deadzone_thresh_px->GetValue(), value)) {
+    settings_.GetActiveProfileRef().deadzone_threshold_px = value;
   }
+}
+
+void
+MainWindow::OnDeadzoneSpin(wxSpinEvent& event)
+{
+  event.Veto();
+  const int direction = event.GetEventType() == wxEVT_SPIN_UP ? 1 : -1;
   auto& profile = settings_.GetActiveProfileRef();
-  profile.deadzone_threshold_px = converted;
+  if (event.GetEventObject() == p_deadzone_spin_) {
+    double value;
+    if (!ParseDeadzoneDegrees(p_deadzone_thresh->GetValue(), value)) {
+      value = std::abs(profile.deadzone_threshold);
+    }
+    if (!IsValidDeadzoneDegrees(value)) {
+      spdlog::error("Deadzone degrees must be between 0 and 180 before using the spinner.");
+      return;
+    }
+    p_deadzone_thresh->SetValue(wxString::Format("%.2f", StepDeadzoneDegrees(value, direction)));
+  } else {
+    int value;
+    if (!ParseDeadzonePixels(p_deadzone_thresh_px->GetValue(), value)) {
+      spdlog::error("Deadzone pixels must be an integer from 0 to 16384 before using the spinner.");
+      return;
+    }
+    p_deadzone_thresh_px->SetValue(wxString::Format("%d", StepDeadzonePixels(value, direction)));
+  }
+}
+
+void
+MainWindow::OnDeadzoneFocusLost(wxFocusEvent& event)
+{
+  const auto& profile = settings_.GetActiveProfileRef();
+  double degrees;
+  int pixels;
+  if (event.GetEventObject() == p_deadzone_thresh &&
+      !ParseDeadzoneDegrees(p_deadzone_thresh->GetValue(), degrees) &&
+      !IsUnchangedDeadzoneDegrees(p_deadzone_thresh->GetValue(), profile.deadzone_threshold)) {
+    spdlog::error("Deadzone degrees must be between 0 and 180 with at most two decimal places; restoring the previous value.");
+    p_deadzone_thresh->ChangeValue(wxString::Format("%g", std::abs(profile.deadzone_threshold)));
+  } else if (event.GetEventObject() == p_deadzone_thresh_px &&
+             !ParseDeadzonePixels(p_deadzone_thresh_px->GetValue(), pixels)) {
+    spdlog::error("Deadzone pixels must be an integer from 0 to 16384; restoring the previous value.");
+    p_deadzone_thresh_px->ChangeValue(wxString::Format("%d", profile.deadzone_threshold_px));
+  }
+  event.Skip();
+}
+
+bool
+MainWindow::ValidateDeadzoneInput()
+{
+  const auto& profile = settings_.GetActiveProfileRef();
+  const auto mode = profile.GetDeadzoneMode();
+  double degrees;
+  int pixels;
+  if (mode == DeadzoneMode::Degrees &&
+      !ParseDeadzoneDegrees(p_deadzone_thresh->GetValue(), degrees) &&
+      !IsUnchangedDeadzoneDegrees(p_deadzone_thresh->GetValue(), profile.deadzone_threshold)) {
+    wxMessageBox("Deadzone degrees must be between 0 and 180 with at most two decimal places.",
+                 "Invalid deadzone", wxOK | wxICON_ERROR, this);
+    p_deadzone_thresh->SetFocus();
+    return false;
+  }
+  if (mode == DeadzoneMode::Pixels &&
+      !ParseDeadzonePixels(p_deadzone_thresh_px->GetValue(), pixels)) {
+    wxMessageBox("Deadzone pixels must be an integer from 0 to 16384.",
+                 "Invalid deadzone", wxOK | wxICON_ERROR, this);
+    p_deadzone_thresh_px->SetFocus();
+    return false;
+  }
+  return true;
 }
 
 void
@@ -751,25 +930,23 @@ MainWindow::OnUseDefaultPadding(wxCommandEvent& event)
 }
 
 void
-MainWindow::OnMappingData(wxDataViewEvent& event)
+MainWindow::OnMappingData(wxGridEvent& event)
 {
   auto& profile = settings_.GetActiveProfileRef();
 
-  // finding column
-  const wxVariant value = event.GetValue();
-  const int column = event.GetColumn();
+  const int row = event.GetRow();
+  const int column = event.GetCol();
+  if (row < 0 || row >= static_cast<int>(profile.displays.size())) {
+    return;
+  }
+  const wxString value = p_view_mapping_data_->GetCellValue(row, column);
 
-  // finding associated row; there is no event->GetRow()!?
-  const wxDataViewItem item = event.GetItem();
-  const wxDataViewIndexListModel* model = (wxDataViewIndexListModel*)(event.GetModel());
-  const int row = model->GetRow(item);
-
-  // if rotation value was selected
-  // note 0th column made non-editable
-  if (column < 5) {
+  // Vetoing restores the previous cell value.
+  if (column < 4) {
     double number; // wxWidgets has odd string conversion procedures
-    if (!value.GetString().ToDouble(&number)) {
+    if (!value.ToDouble(&number)) {
       spdlog::error("Value could not be converted to a number.");
+      event.Veto();
       return;
     }
     // TODO: use a wxValidator
@@ -778,26 +955,30 @@ MainWindow::OnMappingData(wxDataViewEvent& event)
     if (number > 180.0) {
       spdlog::error("Value can't be greater than 180. This is a limitation of the "
                     "TrackIR software.");
+      event.Veto();
       return;
     }
     if (number < -180.0) {
       spdlog::error("Value can't be less than -180. This is a limitation of "
                     "the TrackIR "
                     "software.");
+      event.Veto();
       return;
     }
-    profile.displays[row].rotation[column - 1] = number;
+    profile.displays[row].rotation[column] = number;
   } else {       // padding value selected
     long number; // wxWidgets has odd string conversion procedures
-    if (!value.GetString().ToLong(&number)) {
+    if (!value.ToLong(&number)) {
       wxLogError("Value could not be converted to a number.");
+      event.Veto();
       return;
     }
     if (number < 0) {
       spdlog::error("Padding value can't be negative.");
+      event.Veto();
       return;
     }
-    profile.displays[row].padding[column - 5] = static_cast<int>(number);
+    profile.displays[row].padding[column - 4] = static_cast<int>(number);
   }
 
   UpdateProfilePanelFromSettings();
@@ -819,9 +1000,10 @@ void
 MainWindow::OnRemoveDisplay(wxCommandEvent& event)
 {
   auto& profile = settings_.GetActiveProfileRef();
-  const auto index = p_view_mapping_data_->GetSelectedRow();
+  const auto index = GetSelectedDisplayRow();
   if (wxNOT_FOUND != index) {
     profile.displays.erase(profile.displays.begin() + index);
+    p_view_mapping_data_->ClearSelection();
     UpdateProfilePanelFromSettings();
     p_display_graphic_->Refresh();
     p_display_graphic_->Update();
@@ -834,7 +1016,7 @@ void
 MainWindow::OnMoveUp(wxCommandEvent& event)
 {
   auto& profile = settings_.GetActiveProfileRef();
-  const auto index = p_view_mapping_data_->GetSelectedRow();
+  const auto index = GetSelectedDisplayRow();
   if (wxNOT_FOUND == index) {
     spdlog::warn("row not selected");
   } else if (0 == index) {
@@ -844,13 +1026,9 @@ MainWindow::OnMoveUp(wxCommandEvent& event)
     std::swap(profile.displays[index], profile.displays[index - 1]);
     UpdateProfilePanelFromSettings();
 
-    // Change the selection index to match the item we just moved
-    // This is a terrible hack to find the row of the item we just moved
-    const auto model = (wxDataViewIndexListModel*)p_view_mapping_data_->GetModel();
-    const auto item = model->GetItem(index - 1);
-    wxDataViewItemArray items(size_t(1)); // no braced init constructor :(
-    items[0] = item;                      // assumed single selection mode
-    p_view_mapping_data_->SetSelections(items);
+    // Keep the moved display selected.
+    p_view_mapping_data_->SetGridCursor(index - 1, 0);
+    p_view_mapping_data_->SelectRow(index - 1);
     p_display_graphic_->Refresh();
     p_display_graphic_->Update();
   }
@@ -860,23 +1038,19 @@ void
 MainWindow::OnMoveDown(wxCommandEvent& event)
 {
   auto& profile = settings_.GetActiveProfileRef();
-  const auto index = p_view_mapping_data_->GetSelectedRow();
+  const auto index = GetSelectedDisplayRow();
   if (wxNOT_FOUND == index) {
     spdlog::warn("row not selected");
-  } else if ((p_view_mapping_data_->GetItemCount() - 1) == index) {
+  } else if ((p_view_mapping_data_->GetNumberRows() - 1) == index) {
     spdlog::warn("row is already at bottom");
     return; // selection is at the bottom. do nothing
   } else {
     std::swap(profile.displays[index], profile.displays[index + 1]);
     UpdateProfilePanelFromSettings();
 
-    // Change the selection index to match the item we just moved
-    // This is a terrible hack to find the row of the item we just moved
-    const auto model = (wxDataViewIndexListModel*)p_view_mapping_data_->GetModel();
-    const auto item = (model->GetItem(index + 1));
-    wxDataViewItemArray items(size_t(1)); // no braced init constructor :(
-    items[0] = item;                      // assumed single selection mode
-    p_view_mapping_data_->SetSelections(items);
+    // Keep the moved display selected.
+    p_view_mapping_data_->SetGridCursor(index + 1, 0);
+    p_view_mapping_data_->SelectRow(index + 1);
     p_display_graphic_->Refresh();
     p_display_graphic_->Update();
   }
@@ -885,7 +1059,7 @@ MainWindow::OnMoveDown(wxCommandEvent& event)
 void
 MainWindow::OnDisplayEdit(wxCommandEvent& event)
 {
-  const auto index = p_view_mapping_data_->GetSelectedRow();
+  const auto index = GetSelectedDisplayRow();
   if (wxNOT_FOUND == index) {
     spdlog::warn("row not selected");
     return;

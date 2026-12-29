@@ -4,6 +4,7 @@
 
 #include <memory>
 
+#include "deadzone.hpp"
 #include "display.hpp"
 #include "log.hpp"
 #include "mouse-modes.hpp"
@@ -28,6 +29,8 @@ MouseHandler::MouseHandler(Profile p)
   : profile(p)
 {
   const auto info = WinMonitorInfo();
+  pixel_scale_x = info.short_to_pixels_ratio_x;
+  pixel_scale_y = info.short_to_pixels_ratio_y;
 
   auto hardware_display_count = info.rectangles.size();
   auto user_display_count = profile.displays.size();
@@ -82,15 +85,17 @@ MouseHandler::SetCursorPosition(double x, double y)
   if (pos == last_pos_px) {
     return;
   }
-  // TODO: undo pixels to short calc till this func
-  //  that way I can apply a deadzone on a pixel basis.
-  // Call it a 'MonitorMapping' class.
-  // else if (CalculateEuclideanDistance2D<long>(last_pos_px.x, last_pos_px.y, pos.x, pos.y) <
-  // profile.deadzone_threshold_px) {
-  // return;
-  //}
+  if (profile.GetDeadzoneMode() == DeadzoneMode::Pixels && has_last_pos_px &&
+      IsWithinPixelDeadzone(static_cast<double>(pos.x) - last_pos_px.x,
+                            static_cast<double>(pos.y) - last_pos_px.y,
+                            pixel_scale_x,
+                            pixel_scale_y,
+                            profile.deadzone_threshold_px)) {
+    return;
+  }
 
   last_pos_px = pos;
+  has_last_pos_px = true;
 
   ip.mi.dx = pos.x;
   ip.mi.dy = pos.y;
@@ -111,9 +116,10 @@ MouseHandler::HandleInput(const Degrees yaw, const Degrees pitch)
   constexpr static const double minimap_pix_offset = 60; // pixels
 
   // Dead Zone Calculation
-  if (profile.enable_deadzone &&
-      CalculateEuclideanDistance2D<Degrees>(yaw, pitch, last_pos.yaw, last_pos.pitch) <
-        profile.deadzone_threshold) {
+  if (profile.GetDeadzoneMode() == DeadzoneMode::Degrees &&
+      IsWithinDegreeDeadzone(
+        CalculateEuclideanDistance2D<Degrees>(yaw, pitch, last_pos.yaw, last_pos.pitch),
+        profile.deadzone_threshold)) {
     return;
   }
 
