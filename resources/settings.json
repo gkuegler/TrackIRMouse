@@ -2,7 +2,6 @@
     "active_profile_name": "Rich Basement - Profile = 2.5",
     "auto_find_track_ir_dll": true,
     "auto_retry": true,
-    "quit_on_loss_of_trackir": false,
     "track_ir_dll_folder": "",
     "track_on_start": true,
     "hotkey_enabled": true,

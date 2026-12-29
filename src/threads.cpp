@@ -57,14 +57,6 @@ ThreadHeadTracking::Entry()
 
       // run the main tracking loop
       tracker->start();
-
-      // I don't think I need to quit on the loss track IR now that I've
-      // implemented a retry strategy.
-      // if (retcode::track_ir_loss == result &&
-      //     settings_.quit_on_loss_of_trackir) {
-      //   spdlog::trace("quitting on loss of track ir");
-      //   SendThreadMessage(msgcode::close_app, "");
-      // }
     } catch (const trackers::error_device_not_present& ex) {
       if (settings.auto_retry) {
         spdlog::warn("Device not present. Retrying...");

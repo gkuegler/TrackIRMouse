@@ -161,6 +161,30 @@ TEST_F(SettingsTest, SaveWritesCurrentSchemaVersion)
   EXPECT_EQ(Settings::LoadFromFile(file.Path()).active_profile_name, settings.active_profile_name);
 }
 
+TEST_F(SettingsTest, RemovedQuitOnLossSettingIsIgnoredAndNotSaved)
+{
+  for (const bool versioned : { false, true }) {
+    for (const bool quit_on_loss : { false, true }) {
+      SettingsTestFile file;
+      auto document = MakeCurrentShapeSettings();
+      if (versioned) {
+        document["schema_version"] = Settings::CURRENT_SCHEMA_VERSION;
+      }
+      document["quit_on_loss_of_trackir"] = quit_on_loss;
+      document["auto_retry"] = true;
+      file.Write(document.dump(4));
+
+      auto settings = Settings::LoadFromFile(file.Path());
+      EXPECT_EQ(settings.active_profile_name, "Test Profile");
+      EXPECT_TRUE(settings.auto_retry);
+      settings.SaveToFile(file.Path());
+      const auto saved = nlohmann::json::parse(file.Read());
+      EXPECT_FALSE(saved.contains("quit_on_loss_of_trackir"));
+      EXPECT_TRUE(saved["auto_retry"].get<bool>());
+    }
+  }
+}
+
 TEST_F(SettingsTest, FutureSchemaVersionIsRejectedWithoutChangingFile)
 {
   SettingsTestFile file;

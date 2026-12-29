@@ -25,7 +25,6 @@ class DialogSettings : public wxDialog
 {
 private:
   wxCheckBox* check_track_on_start;
-  wxCheckBox* check_quit_on_loss;
   wxCheckBox* check_auto_retry;
   wxCheckBox* check_mouse_mode_hotkey;
   wxCheckBox* check_enable_pipe_server;
@@ -79,10 +78,6 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
     new wxStaticLine(this, wxID_ANY, wxDefaultPosition, wxSize(100, 2), wxLI_HORIZONTAL);
 
   check_track_on_start = new wxCheckBox(this, wxID_ANY, "Start mouse control when app starts");
-
-  check_quit_on_loss =
-    new wxCheckBox(this, wxID_ANY, "Quit app when connection is lost to NP TrackIR");
-  check_quit_on_loss->Enable(false);
 
   check_auto_retry = new wxCheckBox(this, wxID_ANY, "Auto retry to connect with NPTrackIR device.");
 
@@ -194,7 +189,6 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   // Set Defaults
   check_auto_find_dll->SetValue(user_data.auto_find_track_ir_dll);
   check_track_on_start->SetValue(user_data.track_on_start);
-  // check_quit_on_loss->SetValue(user_data.quit_on_loss_of_trackir);
   check_auto_retry->SetValue(user_data.auto_retry);
   check_mouse_mode_hotkey->SetValue(user_data.hotkey_enabled);
   check_enable_pipe_server->SetValue(user_data.pipe_server_enabled);
@@ -257,7 +251,6 @@ DialogSettings::DialogSettings(wxWindow* parent, const Settings& user_data)
   // start up settings
   sizer->Add(label_sizer_1, 0, wxEXPAND | wxBOTTOM, BIG_SPACE);
   sizer->Add(check_track_on_start, 0, CTRL_FIRST, SPACE_SM);
-  sizer->Add(check_quit_on_loss, 0, CTRL_NOT_FIRST, SPACE_SM);
   sizer->Add(check_auto_retry, 0, CTRL_NOT_FIRST, SPACE_SM);
   // basic settings
   sizer->Add(label_sizer_2, 0, wxEXPAND | wxTOP | wxBOTTOM, BIG_SPACE);
@@ -308,7 +301,6 @@ DialogSettings::ApplySettings(Settings& user_data)
 {
   user_data.auto_find_track_ir_dll = check_auto_find_dll->IsChecked();
   user_data.track_on_start = check_track_on_start->IsChecked();
-  user_data.quit_on_loss_of_trackir = check_quit_on_loss->IsChecked();
   user_data.auto_retry = check_auto_retry->IsChecked();
   user_data.hotkey_enabled = HotkeyEnabled();
   if (!HotkeyName().empty()) {
