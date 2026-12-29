@@ -43,7 +43,9 @@ GetTitleIdsFromFile()
 NpTitleList
 SortGameTitles(std::shared_ptr<NpTitlesMap> titles)
 {
-  NpTitleList named(titles->size()), unnamed(titles->size());
+  NpTitleList named, unnamed;
+  named.reserve(titles->size());
+  unnamed.reserve(titles->size());
 
   for (auto& [id, name] : *titles) {
     if (name.empty()) {
@@ -57,10 +59,14 @@ SortGameTitles(std::shared_ptr<NpTitlesMap> titles)
     return left.name < right.name;
   });
 
+  spdlog::debug("made it here");
+
   std::sort(unnamed.begin(), unnamed.end(), [](const NpTitle& left, const NpTitle& right) {
     return std::stoi(left.id) < std::stoi(right.id);
   });
+  spdlog::debug("made it here2");
 
+  // Put unnamed titles at the end.
   named.insert(named.end(), unnamed.begin(), unnamed.end());
 
   return named;
